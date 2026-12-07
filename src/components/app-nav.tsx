@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Ticket, Users, Building2, Wallet, Plus } from "lucide-react";
+import { LayoutDashboard, Ticket, Users, Building2, Wallet, Plus, LogOut } from "lucide-react";
+import { signOut } from "@/app/login/actions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -56,6 +57,12 @@ export function SideNavView({ pathname }: { pathname: string }) {
           </Link>
         ))}
       </nav>
+      <form action={signOut} className="mt-auto">
+        <button type="submit" className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+          <LogOut className="size-4" />
+          Sign out
+        </button>
+      </form>
     </aside>
   );
 }
@@ -69,9 +76,16 @@ export function MobileNavView({ pathname }: { pathname: string }) {
     <>
       <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-card/90 px-4 backdrop-blur lg:hidden">
         <Brand />
-        <Button asChild size="sm">
-          <Link href="/bookings/new"><Plus /> New</Link>
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button asChild size="sm">
+            <Link href="/bookings/new"><Plus /> New</Link>
+          </Button>
+          <form action={signOut}>
+            <Button type="submit" variant="ghost" size="icon" aria-label="Sign out" title="Sign out">
+              <LogOut />
+            </Button>
+          </form>
+        </div>
       </header>
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {NAV.map(({ href, label, icon: Icon }) => (

@@ -10,9 +10,11 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: { default: "Udaan International Travels", template: "%s · Udaan" },
   description: "Bookings, payments and ledgers",
+  appleWebApp: { capable: true, title: "Udaan", statusBarStyle: "default" },
+  robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1f4fa3" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

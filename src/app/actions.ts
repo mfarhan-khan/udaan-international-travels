@@ -2,8 +2,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { db, tx } from "@/lib/db";
+import { sql, tx } from "@/lib/db";
 import { today } from "@/lib/format";
+import { requireOwner } from "@/lib/auth";
 
 export type ActionState = { error?: string; ok?: boolean } | undefined;
 
@@ -26,27 +27,41 @@ const idOf = (f: FormData, k: string) => {
 type PassengerIn = { name: string; passport_no?: string; dob?: string; passport_expiry?: string; ticket_no?: string };
 type SegmentIn = { flight_no?: string; class?: string; flight_date?: string; origin?: string; destination?: string; dep_time?: string; arr_time?: string; status?: string };
 
-function findOrCreateCustomer(name: string, phone: string | null) {
+/** Insert a row and return its new id. */
+async function insertId(text: string, ...params: (string | number | null)[]) {
+  const row = await sql(`${text} RETURNING id`).get(...params);
+  return Number(row!.id);
+}
+
+/** Insert many rows in one statement. */
+async function insertRows(table: string, cols: string[], rows: (string | number | null)[][]) {
+  if (!rows.length) return;
+  const one = `(${cols.map(() => "?").join(",")})`;
+  await sql(`INSERT INTO ${table} (${cols.join(", ")}) VALUES ${rows.map(() => one).join(", ")}`).run(...rows.flat());
+}
+
+async function findOrCreateCustomer(name: string, phone: string | null) {
   if (phone) {
-    const row = db.prepare("SELECT id FROM customers WHERE phone = ? ORDER BY id LIMIT 1").get(phone) as { id: number } | undefined;
+    const row = (await sql("SELECT id FROM customers WHERE phone = ? ORDER BY id LIMIT 1").get(phone)) as { id: number } | undefined;
     if (row) {
-      db.prepare("UPDATE customers SET name = ? WHERE id = ?").run(name, row.id);
+      await sql("UPDATE customers SET name = ? WHERE id = ?").run(name, row.id);
       return row.id;
     }
   }
-  return Number(db.prepare("INSERT INTO customers (name, phone) VALUES (?, ?)").run(name, phone).lastInsertRowid);
+  return insertId("INSERT INTO customers (name, phone) VALUES (?, ?)", name, phone);
 }
 
-function findOrCreateVendor(name: string) {
-  const row = db.prepare("SELECT id FROM vendors WHERE name = ? COLLATE NOCASE").get(name) as { id: number } | undefined;
+async function findOrCreateVendor(name: string) {
+  const row = (await sql("SELECT id FROM vendors WHERE lower(name) = lower(?)").get(name)) as { id: number } | undefined;
   if (row) return row.id;
-  return Number(db.prepare("INSERT INTO vendors (name) VALUES (?)").run(name).lastInsertRowid);
+  return insertId("INSERT INTO vendors (name) VALUES (?)", name);
 }
 
 const up = (s?: string) => (s ?? "").trim().toUpperCase() || null;
 const clean = (s?: string) => (s ?? "").trim() || null;
 
 export async function saveBooking(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
   const id = idOf(f, "id");
   const customerName = str(f, "customer_name");
   const customerPhone = opt(f, "customer_phone");
@@ -75,28 +90,28 @@ export async function saveBooking(_prev: ActionState, f: FormData): Promise<Acti
 
   let bookingId = id;
   try {
-    tx(() => {
-      const customerId = findOrCreateCustomer(customerName, customerPhone);
-      const vendorId = findOrCreateVendor(vendorName);
+    await tx(async () => {
+      const customerId = await findOrCreateCustomer(customerName, customerPhone);
+      const vendorId = await findOrCreateVendor(vendorName);
       const fields = [bookingDate, type, customerId, vendorId, up(str(f, "pnr")), opt(f, "option_date"), sale, cost, opt(f, "remarks")];
       if (bookingId) {
-        db.prepare(`UPDATE bookings SET booking_date=?, type=?, customer_id=?, vendor_id=?, pnr=?, option_date=?, sale_price=?, cost=?, remarks=? WHERE id=?`).run(...fields, bookingId);
+        await sql(`UPDATE bookings SET booking_date=?, type=?, customer_id=?, vendor_id=?, pnr=?, option_date=?, sale_price=?, cost=?, remarks=? WHERE id=?`).run(...fields, bookingId);
         // keep linked payments pointing at the right parties
-        db.prepare("UPDATE payments SET customer_id=? WHERE booking_id=? AND party='customer'").run(customerId, bookingId);
-        db.prepare("UPDATE payments SET vendor_id=? WHERE booking_id=? AND party='vendor'").run(vendorId, bookingId);
-        db.prepare("DELETE FROM passengers WHERE booking_id=?").run(bookingId);
-        db.prepare("DELETE FROM segments WHERE booking_id=?").run(bookingId);
+        await sql("UPDATE payments SET customer_id=? WHERE booking_id=? AND party='customer'").run(customerId, bookingId);
+        await sql("UPDATE payments SET vendor_id=? WHERE booking_id=? AND party='vendor'").run(vendorId, bookingId);
+        await sql("DELETE FROM passengers WHERE booking_id=?").run(bookingId);
+        await sql("DELETE FROM segments WHERE booking_id=?").run(bookingId);
       } else {
-        bookingId = Number(db.prepare(`INSERT INTO bookings (booking_date, type, customer_id, vendor_id, pnr, option_date, sale_price, cost, remarks) VALUES (?,?,?,?,?,?,?,?,?)`).run(...fields).lastInsertRowid);
+        bookingId = await insertId(`INSERT INTO bookings (booking_date, type, customer_id, vendor_id, pnr, option_date, sale_price, cost, remarks) VALUES (?,?,?,?,?,?,?,?,?)`, ...fields);
         if (advance > 0) {
-          db.prepare(`INSERT INTO payments (pay_date, party, customer_id, booking_id, direction, amount, method, note) VALUES (?, 'customer', ?, ?, 'in', ?, ?, 'Advance')`)
+          await sql(`INSERT INTO payments (pay_date, party, customer_id, booking_id, direction, amount, method, note) VALUES (?, 'customer', ?, ?, 'in', ?, ?, 'Advance')`)
             .run(bookingDate, customerId, bookingId, advance, str(f, "advance_method") || "Cash");
         }
       }
-      const insP = db.prepare(`INSERT INTO passengers (booking_id, position, name, passport_no, dob, passport_expiry, ticket_no) VALUES (?,?,?,?,?,?,?)`);
-      passengers.forEach((p, i) => insP.run(bookingId, i, p.name.trim().toUpperCase(), up(p.passport_no), clean(p.dob), clean(p.passport_expiry), clean(p.ticket_no)));
-      const insS = db.prepare(`INSERT INTO segments (booking_id, position, flight_no, class, flight_date, origin, destination, dep_time, arr_time, status) VALUES (?,?,?,?,?,?,?,?,?,?)`);
-      segments.forEach((s, i) => insS.run(bookingId, i, up(s.flight_no), up(s.class), clean(s.flight_date), up(s.origin), up(s.destination), clean(s.dep_time), clean(s.arr_time), up(s.status) ?? "OK"));
+      await insertRows("passengers", ["booking_id", "position", "name", "passport_no", "dob", "passport_expiry", "ticket_no"],
+        passengers.map((p, i) => [bookingId, i, p.name.trim().toUpperCase(), up(p.passport_no), clean(p.dob), clean(p.passport_expiry), clean(p.ticket_no)]));
+      await insertRows("segments", ["booking_id", "position", "flight_no", "class", "flight_date", "origin", "destination", "dep_time", "arr_time", "status"],
+        segments.map((s, i) => [bookingId, i, up(s.flight_no), up(s.class), clean(s.flight_date), up(s.origin), up(s.destination), clean(s.dep_time), clean(s.arr_time), up(s.status) ?? "OK"]));
     });
   } catch (e) {
     console.error(e);
@@ -106,18 +121,20 @@ export async function saveBooking(_prev: ActionState, f: FormData): Promise<Acti
 }
 
 export async function deleteBooking(f: FormData) {
+  await requireOwner();
   const id = idOf(f, "id");
   if (!id) return;
-  const n = db.prepare("SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?").get(id) as { n: number };
+  const n = (await sql("SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?").get(id)) as { n: number };
   if (n.n > 0) {
     redirect(`/bookings/${id}?error=has-payments`);
   }
-  db.prepare("DELETE FROM bookings WHERE id = ?").run(id);
+  await sql("DELETE FROM bookings WHERE id = ?").run(id);
   redirect("/bookings");
 }
 
 /** Record money in or out, for a customer or a vendor. */
 export async function addPayment(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
   const party = str(f, "party") === "vendor" ? "vendor" : "customer";
   const direction = str(f, "direction") === "out" ? "out" : "in";
   const amount = money(f, "amount");
@@ -127,7 +144,7 @@ export async function addPayment(_prev: ActionState, f: FormData): Promise<Actio
   if (!amount || Number.isNaN(amount) || amount <= 0) return { error: "Enter an amount." };
 
   if (bookingId) {
-    const b = db.prepare("SELECT customer_id, vendor_id FROM bookings WHERE id = ?").get(bookingId) as { customer_id: number; vendor_id: number } | undefined;
+    const b = (await sql("SELECT customer_id, vendor_id FROM bookings WHERE id = ?").get(bookingId)) as { customer_id: number; vendor_id: number } | undefined;
     if (!b) return { error: "Booking not found." };
     if (party === "customer") customerId = b.customer_id;
     else vendorId = b.vendor_id;
@@ -135,7 +152,7 @@ export async function addPayment(_prev: ActionState, f: FormData): Promise<Actio
   if (party === "customer" && !customerId) return { error: "Choose a customer." };
   if (party === "vendor" && !vendorId) return { error: "Choose a vendor." };
 
-  db.prepare(`INSERT INTO payments (pay_date, party, customer_id, vendor_id, booking_id, direction, amount, method, note) VALUES (?,?,?,?,?,?,?,?,?)`).run(
+  await sql(`INSERT INTO payments (pay_date, party, customer_id, vendor_id, booking_id, direction, amount, method, note) VALUES (?,?,?,?,?,?,?,?,?)`).run(
     str(f, "pay_date") || today(), party, party === "customer" ? customerId : null, party === "vendor" ? vendorId : null,
     bookingId, direction, amount, str(f, "method") || "Cash", opt(f, "note"),
   );
@@ -144,13 +161,15 @@ export async function addPayment(_prev: ActionState, f: FormData): Promise<Actio
 }
 
 export async function deletePayment(f: FormData) {
+  await requireOwner();
   const id = idOf(f, "id");
-  if (id) db.prepare("DELETE FROM payments WHERE id = ?").run(id);
+  if (id) await sql("DELETE FROM payments WHERE id = ?").run(id);
   refresh();
 }
 
 /** Reissue (extra charge + extra cost) or refund (credit to customer + credit from vendor). */
 export async function addAdjustment(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
   const bookingId = idOf(f, "booking_id");
   const kind = str(f, "kind") === "refund" ? "refund" : "reissue";
   const customerAmount = money(f, "customer_amount");
@@ -158,25 +177,27 @@ export async function addAdjustment(_prev: ActionState, f: FormData): Promise<Ac
   if (!bookingId) return { error: "Booking missing." };
   if (Number.isNaN(customerAmount) || Number.isNaN(vendorAmount) || customerAmount < 0 || vendorAmount < 0) return { error: "Amounts must be positive numbers." };
   if (!customerAmount && !vendorAmount) return { error: "Enter at least one amount." };
-  db.prepare(`INSERT INTO adjustments (booking_id, kind, adj_date, customer_amount, vendor_amount, note) VALUES (?,?,?,?,?,?)`)
+  await sql(`INSERT INTO adjustments (booking_id, kind, adj_date, customer_amount, vendor_amount, note) VALUES (?,?,?,?,?,?)`)
     .run(bookingId, kind, str(f, "adj_date") || today(), customerAmount, vendorAmount, opt(f, "note"));
   refresh();
   return { ok: true };
 }
 
 export async function deleteAdjustment(f: FormData) {
+  await requireOwner();
   const id = idOf(f, "id");
-  if (id) db.prepare("DELETE FROM adjustments WHERE id = ?").run(id);
+  if (id) await sql("DELETE FROM adjustments WHERE id = ?").run(id);
   refresh();
 }
 
 export async function saveVendor(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
   const id = idOf(f, "id");
   const name = str(f, "name");
   if (!name) return { error: "Enter the vendor name." };
   try {
-    if (id) db.prepare("UPDATE vendors SET name=?, phone=?, notes=? WHERE id=?").run(name, opt(f, "phone"), opt(f, "notes"), id);
-    else db.prepare("INSERT INTO vendors (name, phone, notes) VALUES (?,?,?)").run(name, opt(f, "phone"), opt(f, "notes"));
+    if (id) await sql("UPDATE vendors SET name=?, phone=?, notes=? WHERE id=?").run(name, opt(f, "phone"), opt(f, "notes"), id);
+    else await sql("INSERT INTO vendors (name, phone, notes) VALUES (?,?,?)").run(name, opt(f, "phone"), opt(f, "notes"));
   } catch {
     return { error: "A vendor with this name already exists." };
   }
@@ -185,18 +206,20 @@ export async function saveVendor(_prev: ActionState, f: FormData): Promise<Actio
 }
 
 export async function saveCustomer(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
   const id = idOf(f, "id");
   const name = str(f, "name");
   if (!id || !name) return { error: "Enter the customer's name." };
-  db.prepare("UPDATE customers SET name=?, phone=?, notes=? WHERE id=?").run(name, opt(f, "phone"), opt(f, "notes"), id);
+  await sql("UPDATE customers SET name=?, phone=?, notes=? WHERE id=?").run(name, opt(f, "phone"), opt(f, "notes"), id);
   refresh();
   return { ok: true };
 }
 
 export async function saveSlipAmount(f: FormData) {
+  await requireOwner();
   const id = idOf(f, "id");
   const amount = money(f, "slip_amount");
   if (!id || Number.isNaN(amount)) return;
-  db.prepare("UPDATE bookings SET slip_amount = ? WHERE id = ?").run(amount > 0 ? amount : null, id);
+  await sql("UPDATE bookings SET slip_amount = ? WHERE id = ?").run(amount > 0 ? amount : null, id);
   refresh();
 }

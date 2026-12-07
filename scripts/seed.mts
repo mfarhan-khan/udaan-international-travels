@@ -4,12 +4,13 @@
  *   ./start.sh seed --reset  -> wipe everything first, then load samples
  * Dates are relative to today, so "flying this week" always has something.
  */
-import { db, tx } from "../src/lib/db.ts";
+import { closeDb, sql, tx } from "../src/lib/db.ts";
 
 const reset = process.argv.includes("--reset");
-const count = (db.prepare("SELECT COUNT(*) AS n FROM bookings").get() as { n: number }).n;
+const count = ((await sql("SELECT COUNT(*) AS n FROM bookings").get()) as { n: number }).n;
 if (count > 0 && !reset) {
   console.log(`Database already has ${count} bookings. Run with --reset to replace them with sample data.`);
+  await closeDb();
   process.exit(0);
 }
 
@@ -160,43 +161,45 @@ const VENDOR_ACCOUNT_PAYMENTS: { vendor: string; day: number; amount: number; me
   { vendor: "Al-Madina Travels", day: -6, amount: 172000, method: "Bank Transfer", note: "Umrah group" },
 ];
 
-tx(() => {
-  if (reset) db.exec("DELETE FROM payments; DELETE FROM adjustments; DELETE FROM segments; DELETE FROM passengers; DELETE FROM bookings; DELETE FROM customers; DELETE FROM vendors;");
+await tx(async () => {
+  if (reset) await sql("TRUNCATE payments, adjustments, segments, passengers, bookings, customers, vendors RESTART IDENTITY").run();
+  const id = async (text: string, ...p: (string | number | null)[]) => Number((await sql(`${text} RETURNING id`).get(...p))!.id);
 
   const vendorId = new Map<string, number>();
   for (const [name, phone, notes] of VENDORS) {
-    vendorId.set(name, Number(db.prepare("INSERT INTO vendors (name, phone, notes) VALUES (?,?,?)").run(name, phone, notes).lastInsertRowid));
+    vendorId.set(name, await id("INSERT INTO vendors (name, phone, notes) VALUES (?,?,?)", name, phone, notes));
   }
   const customerId = new Map<string, number>();
-  const cust = (name: string, phone: string) => {
-    if (!customerId.has(phone)) customerId.set(phone, Number(db.prepare("INSERT INTO customers (name, phone) VALUES (?,?)").run(name, phone).lastInsertRowid));
+  const cust = async (name: string, phone: string) => {
+    if (!customerId.has(phone)) customerId.set(phone, await id("INSERT INTO customers (name, phone) VALUES (?,?)", name, phone));
     return customerId.get(phone)!;
   };
 
-  const insB = db.prepare("INSERT INTO bookings (booking_date, type, customer_id, vendor_id, pnr, sale_price, cost, remarks) VALUES (?,?,?,?,?,?,?,?)");
-  const insP = db.prepare("INSERT INTO passengers (booking_id, position, name, passport_no, dob, passport_expiry, ticket_no) VALUES (?,?,?,?,?,?,?)");
-  const insS = db.prepare("INSERT INTO segments (booking_id, position, flight_no, class, flight_date, origin, destination, dep_time, arr_time, status) VALUES (?,?,?,?,?,?,?,?,?,'OK')");
-  const insPay = db.prepare("INSERT INTO payments (pay_date, party, customer_id, vendor_id, booking_id, direction, amount, method, note) VALUES (?,?,?,?,?,?,?,?,?)");
-  const insAdj = db.prepare("INSERT INTO adjustments (booking_id, kind, adj_date, customer_amount, vendor_amount, note) VALUES (?,?,?,?,?,?)");
+  const insB = "INSERT INTO bookings (booking_date, type, customer_id, vendor_id, pnr, sale_price, cost, remarks) VALUES (?,?,?,?,?,?,?,?)";
+  const insP = sql("INSERT INTO passengers (booking_id, position, name, passport_no, dob, passport_expiry, ticket_no) VALUES (?,?,?,?,?,?,?)");
+  const insS = sql("INSERT INTO segments (booking_id, position, flight_no, class, flight_date, origin, destination, dep_time, arr_time, status) VALUES (?,?,?,?,?,?,?,?,?,'OK')");
+  const insPay = sql("INSERT INTO payments (pay_date, party, customer_id, vendor_id, booking_id, direction, amount, method, note) VALUES (?,?,?,?,?,?,?,?,?)");
+  const insAdj = sql("INSERT INTO adjustments (booking_id, kind, adj_date, customer_amount, vendor_amount, note) VALUES (?,?,?,?,?,?)");
 
   // oldest first so ids follow booking dates
   for (const b of [...BOOKINGS].sort((a, z) => a.day - z.day)) {
-    const cId = cust(...b.customer);
+    const cId = await cust(...b.customer);
     const vId = vendorId.get(b.vendor)!;
-    const id = Number(insB.run(iso(b.day), b.type ?? "ticket", cId, vId, b.pnr, b.sale, b.cost, b.remarks ?? null).lastInsertRowid);
-    b.pax.forEach((p, i) => insP.run(id, i, ...p));
-    b.segs.forEach(([f, c, d, o, t, dep, arr], i) => insS.run(id, i, f, c, iso(d), o, t, dep, arr));
-    for (const p of b.customerPays ?? []) insPay.run(iso(p.day), "customer", cId, null, id, p.dir ?? "in", p.amount, p.method ?? "Cash", p.note ?? null);
-    for (const p of b.vendorPays ?? []) insPay.run(iso(p.day), "vendor", null, vId, id, p.dir ?? "out", p.amount, p.method ?? "Cash", p.note ?? null);
-    if (b.reissue) insAdj.run(id, "reissue", iso(b.reissue.day), b.reissue.customer, b.reissue.vendor, b.reissue.note);
+    const bId = await id(insB, iso(b.day), b.type ?? "ticket", cId, vId, b.pnr, b.sale, b.cost, b.remarks ?? null);
+    for (const [i, p] of b.pax.entries()) await insP.run(bId, i, ...p);
+    for (const [i, [f, c, d, o, t, dep, arr]] of b.segs.entries()) await insS.run(bId, i, f, c, iso(d), o, t, dep, arr);
+    for (const p of b.customerPays ?? []) await insPay.run(iso(p.day), "customer", cId, null, bId, p.dir ?? "in", p.amount, p.method ?? "Cash", p.note ?? null);
+    for (const p of b.vendorPays ?? []) await insPay.run(iso(p.day), "vendor", null, vId, bId, p.dir ?? "out", p.amount, p.method ?? "Cash", p.note ?? null);
+    if (b.reissue) await insAdj.run(bId, "reissue", iso(b.reissue.day), b.reissue.customer, b.reissue.vendor, b.reissue.note);
     if (b.refund) {
-      insAdj.run(id, "refund", iso(b.refund.day), b.refund.customer, b.refund.vendor, b.refund.note);
+      await insAdj.run(bId, "refund", iso(b.refund.day), b.refund.customer, b.refund.vendor, b.refund.note);
       // customer already got the refund in cash; vendor hasn't paid back yet
-      insPay.run(iso(b.refund.day), "customer", cId, null, id, "out", 30000, "Cash", "Refund paid (part)");
+      await insPay.run(iso(b.refund.day), "customer", cId, null, bId, "out", 30000, "Cash", "Refund paid (part)");
     }
   }
-  for (const p of VENDOR_ACCOUNT_PAYMENTS) insPay.run(iso(p.day), "vendor", null, vendorId.get(p.vendor)!, null, "out", p.amount, p.method, p.note);
+  for (const p of VENDOR_ACCOUNT_PAYMENTS) await insPay.run(iso(p.day), "vendor", null, vendorId.get(p.vendor)!, null, "out", p.amount, p.method, p.note);
 });
 
-const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
-console.log(`Loaded ${n("SELECT COUNT(*) n FROM bookings")} bookings, ${n("SELECT COUNT(*) n FROM customers")} customers, ${n("SELECT COUNT(*) n FROM vendors")} vendors, ${n("SELECT COUNT(*) n FROM payments")} payments.`);
+const n = async (table: string) => ((await sql(`SELECT COUNT(*) AS n FROM ${table}`).get()) as { n: number }).n;
+console.log(`Loaded ${await n("bookings")} bookings, ${await n("customers")} customers, ${await n("vendors")} vendors, ${await n("payments")} payments.`);
+await closeDb();

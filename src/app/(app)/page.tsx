@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, Plane } from "lucide-react";
+import { ArrowRight, Download, Plane } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CustomerBalance, Empty, PageHeader, Stat } from "@/components/bits";
 import { BookingTable } from "@/components/booking-table";
@@ -14,7 +15,16 @@ export default async function Dashboard() {
   const monthName = new Date(`${today()}T00:00:00`).toLocaleString("en-US", { month: "long" });
   return (
     <>
-      <PageHeader title="Dashboard" description={fdate(today())} />
+      <PageHeader
+        title="Dashboard"
+        description={fdate(today())}
+        actions={
+          <Button asChild variant="outline" size="sm" title="Save a copy of all records to this device">
+            {/* a plain link: the browser downloads the file */}
+            <a href="/backup" download><Download /> Backup</a>
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Customers owe you" value={rs(d.customersOwe)} tone={d.customersOwe ? "warn" : "default"} hint={d.owedToCustomers ? `You owe ${rs(d.owedToCustomers)} in refunds` : undefined} />

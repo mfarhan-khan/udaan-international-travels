@@ -9,24 +9,63 @@ money owed to vendors (issuing parties), reissues/refunds, and a printable slip.
 ./start.sh
 ```
 
-Then open http://localhost:3000. On a phone on the same Wi-Fi, open `http://<this-mac's-ip>:3000`.
-
-For everyday use, start the faster production version: `./start.sh prod`.
-
-Sample data (made-up names and numbers) for trying it out:
-
-```bash
-./start.sh seed --reset
-```
-
-This **deletes everything** in the database and loads 16 sample bookings. Without `--reset` it only loads into an empty database.
+Then open http://localhost:3000 and sign in with the owner's email and password.
 
 Node.js is installed in `~/.local/node` (no admin rights needed). `start.sh` puts it on the PATH.
 
+## Settings (`.env.local`)
+
+The app needs three values from Supabase in `udaan/.env.local` (never committed to git).
+The hosting site needs the same three as environment variables.
+
+| Name | Where to find it in Supabase |
+|---|---|
+| `DATABASE_URL` | Connect → Transaction pooler URI (port 6543), with the database password filled in (URL-encode symbols such as `@` → `%40`) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → Data API → Project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Project Settings → API Keys → Publishable key |
+
+Never use the **secret** key here.
+
 ## Where the data lives
 
-Everything is in one file: `data/udaan.db` (SQLite). **Back it up** by copying that file
-somewhere safe, e.g. Google Drive, once a day.
+In Supabase (Postgres). The tables are described in `db/schema.sql`.
+
+```bash
+./start.sh setup-db          # create/update the tables (safe to run again)
+./start.sh seed --reset      # DELETES everything, loads 16 made-up sample bookings
+```
+
+Tables are hidden from Supabase's public Data API (row level security on, no policies);
+only the app's server talks to the database.
+
+## Login
+
+Only the owner can use the app. In Supabase → Authentication:
+- **Sign In / Providers → Email**: sign-ups turned **off**.
+- **Users → Add user**: the owner's email and password.
+
+Every page, the backup download and every save checks the login.
+
+## Backups
+
+Supabase's free plan keeps **no backups**. Dashboard → **Backup** downloads every record
+as one file (`udaan-backup-YYYY-MM-DD.json`). Save it somewhere safe (e.g. Google Drive) regularly.
+
+To put a backup back (this **replaces everything** in the database):
+
+```bash
+./start.sh restore path/to/udaan-backup-YYYY-MM-DD.json
+```
+
+## On the phone
+
+Open the site in Safari (iPhone) or Chrome (Android) → Share / menu → **Add to Home Screen**.
+It opens full-screen with the "U" icon, like an app.
+
+## Speed
+
+The app server should run in the same region as the Supabase database. Every page makes several
+database calls, and each one crosses the distance between the server and the database.
 
 ## How the money works
 
@@ -50,7 +89,10 @@ Agency address/phone for the slip header: `src/lib/agency.ts`.
 
 ## Code map
 
-- `src/lib/db.ts`: database schema and ledger rules
+- `db/schema.sql`: tables and the `booking_totals` view (ledger rules)
+- `src/lib/db.ts`: database connection and the `sql()` helper
+- `src/lib/auth.ts`, `src/proxy.ts`, `src/app/login`: owner login (Supabase Auth)
+- `src/app/backup/route.ts`, `scripts/restore.mts`: backup download and restore
 - `src/lib/queries.ts`: balances, ledgers, dashboard numbers
 - `src/app/actions.ts`: saving bookings, payments, reissues, refunds
 - `src/app/(app)/…`: screens (dashboard, bookings, customers, vendors, payments)
