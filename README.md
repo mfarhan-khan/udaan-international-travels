@@ -62,6 +62,12 @@ To put a backup back (this **replaces everything** in the database):
 Open the site in Safari (iPhone) or Chrome (Android) → Share / menu → **Add to Home Screen**.
 It opens full-screen with the "U" icon, like an app.
 
+## Hosting (Vercel)
+
+The app is deployed on Vercel from the GitHub repo; every push to `main` deploys again.
+`vercel.json` runs the server in Tokyo (`hnd1`), next to the Supabase database.
+The three settings above go in Vercel → Project → Settings → Environment Variables.
+
 ## Speed
 
 The app server should run in the same region as the Supabase database. Every page makes several

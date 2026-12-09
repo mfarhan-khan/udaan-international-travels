@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LayoutDashboard, Ticket, Users, Building2, Wallet, Plus, LogOut } from "lucide-react";
 import { signOut } from "@/app/login/actions";
+import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -22,7 +23,7 @@ function isActive(pathname: string, href: string) {
 export function Brand() {
   return (
     <Link href="/" className="flex items-center gap-2.5">
-      <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">U</span>
+      <Logo />
       <span className="leading-tight">
         <span className="block text-sm font-semibold">Udaan</span>
         <span className="block text-[11px] text-muted-foreground">International Travels</span>

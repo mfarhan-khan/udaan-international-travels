@@ -7,6 +7,7 @@ import { PrintButton } from "@/components/print-button";
 import { saveSlipAmount } from "@/app/actions";
 import { getBooking } from "@/lib/queries";
 import { AGENCY } from "@/lib/agency";
+import { Logo } from "@/components/logo";
 import { bookingRef, fdate, fshort, num, rs } from "@/lib/format";
 
 /** Live data from the database on every visit. */
@@ -48,11 +49,14 @@ export default async function SlipPage({ params }: PageProps<"/slip/[id]">) {
       {/* The slip */}
       <article className="mx-auto max-w-[210mm] bg-white p-4 text-[13px] sm:p-8 text-neutral-900 shadow-sm ring-1 ring-black/5 print:max-w-none print:p-0 print:shadow-none print:ring-0">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-neutral-900 pb-4">
-          <div>
+          <div className="flex items-start gap-3">
+            <Logo className="size-11 rounded-xl print:[print-color-adjust:exact]" />
+            <div>
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{AGENCY.name}</h1>
             <p className="text-neutral-500">{AGENCY.tagline}</p>
             {AGENCY.address && <p className="text-neutral-500">{AGENCY.address}</p>}
             {AGENCY.phone && <p className="text-neutral-500">{AGENCY.phone}</p>}
+            </div>
           </div>
           <div className="text-right">
             <div className="text-xs tracking-wide text-neutral-500 uppercase">Booking</div>
