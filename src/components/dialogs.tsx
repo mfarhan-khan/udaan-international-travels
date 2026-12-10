@@ -3,7 +3,7 @@
 import { useActionState, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { addAdjustment, addPayment, saveCustomer, saveVendor, type ActionState } from "@/app/actions";
+import { addAdjustment, addExpense, addPayment, saveCustomer, saveVendor, type ActionState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MethodSelect } from "@/components/method-select";
 import { today, num } from "@/lib/format";
+import { IN_CATEGORIES, OUT_CATEGORIES } from "@/lib/expenses";
 
 type Action = (prev: ActionState, f: FormData) => Promise<ActionState>;
 
@@ -195,6 +196,46 @@ export function CustomerDialog({ trigger, customer }: { trigger: ReactNode; cust
       <F label="Name" htmlFor="cname"><Input id="cname" name="name" defaultValue={customer.name} autoFocus /></F>
       <F label="Phone" htmlFor="cphone"><Input id="cphone" name="phone" defaultValue={customer.phone ?? ""} inputMode="tel" /></F>
       <F label="Notes" htmlFor="cnotes"><Textarea id="cnotes" name="notes" defaultValue={customer.notes ?? ""} rows={2} /></F>
+    </FormDialog>
+  );
+}
+
+export function ExpenseDialog({ trigger, direction }: { trigger: ReactNode; direction: "in" | "out" }) {
+  const out = direction === "out";
+  const categories = out ? OUT_CATEGORIES : IN_CATEGORIES;
+  return (
+    <FormDialog
+      trigger={trigger}
+      title={out ? "Add expense" : "Add money in"}
+      description={
+        out
+          ? "Office spending like rent, salaries and bills. Vendor payments are recorded on the vendor's page."
+          : "Money that did not come from a customer, such as your opening cash or money you put in."
+      }
+      action={addExpense}
+      success={out ? "Expense saved" : "Money in saved"}
+    >
+      <input type="hidden" name="direction" value={direction} />
+      <F label={out ? "Spent on" : "Where it came from"}>
+        <Select name="category" defaultValue={out ? undefined : categories[0]}>
+          <SelectTrigger className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
+          <SelectContent>{categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+        </Select>
+      </F>
+      <div className="grid grid-cols-2 gap-3">
+        <F label="Amount (Rs)" htmlFor="eamount">
+          <Input id="eamount" name="amount" inputMode="numeric" className="num" />
+        </F>
+        <F label="Date" htmlFor="entry_date">
+          <Input id="entry_date" name="entry_date" type="date" defaultValue={today()} />
+        </F>
+      </div>
+      <F label={out ? "Paid from" : "Received in"}>
+        <MethodSelect />
+      </F>
+      <F label="Note (optional)" htmlFor="enote">
+        <Input id="enote" name="note" placeholder={out ? "e.g. December rent" : "e.g. Cash in drawer on 1 Dec"} />
+      </F>
     </FormDialog>
   );
 }

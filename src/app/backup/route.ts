@@ -2,7 +2,7 @@ import { requireOwner } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { today } from "@/lib/format";
 
-const TABLES = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments"] as const;
+const TABLES = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments", "expenses"] as const;
 
 /** Downloads every record as one JSON file. Restore with: ./start.sh restore <file> */
 export async function GET() {

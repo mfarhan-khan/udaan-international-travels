@@ -15,7 +15,7 @@ const backup = JSON.parse(fs.readFileSync(file, "utf8")) as { app?: string; tabl
 if (backup.app !== "udaan") throw new Error("This is not an Udaan backup file.");
 
 // parents before children
-const ORDER = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments"];
+const ORDER = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments", "expenses"];
 
 await tx(async () => {
   await sql(`TRUNCATE ${[...ORDER].reverse().join(", ")} RESTART IDENTITY`).run();

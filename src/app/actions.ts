@@ -223,3 +223,24 @@ export async function saveSlipAmount(f: FormData) {
   await sql("UPDATE bookings SET slip_amount = ? WHERE id = ?").run(amount > 0 ? amount : null, id);
   refresh();
 }
+
+/** Office expense (money out) or other money in. */
+export async function addExpense(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const direction = str(f, "direction") === "in" ? "in" : "out";
+  const amount = money(f, "amount");
+  const category = str(f, "category");
+  if (!amount || Number.isNaN(amount) || amount <= 0) return { error: "Enter an amount." };
+  if (!category) return { error: direction === "out" ? "Choose what the money was spent on." : "Choose where the money came from." };
+  await sql("INSERT INTO expenses (entry_date, direction, category, amount, method, note) VALUES (?,?,?,?,?,?)")
+    .run(str(f, "entry_date") || today(), direction, category, amount, str(f, "method") || "Cash", opt(f, "note"));
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteExpense(f: FormData) {
+  await requireOwner();
+  const id = idOf(f, "id");
+  if (id) await sql("DELETE FROM expenses WHERE id = ?").run(id);
+  refresh();
+}

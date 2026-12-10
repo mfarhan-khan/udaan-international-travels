@@ -1,6 +1,7 @@
 import { requireOwner } from "./auth";
 import { sql } from "./db";
 import { addDays, today } from "./format";
+import { EXPENSE_CATEGORIES, OTHER_INCOME } from "./expenses";
 
 export type Customer = { id: number; name: string; phone: string | null; notes: string | null };
 export type Vendor = { id: number; name: string; phone: string | null; notes: string | null };
@@ -286,6 +287,10 @@ export async function dashboard() {
   const monthQ = sql(`
     SELECT COUNT(*) AS n, COALESCE(SUM(t.charge),0) AS sales, COALESCE(SUM(t.charge - t.net_cost),0) AS profit
     FROM bookings b JOIN booking_totals t ON t.booking_id = b.id WHERE b.booking_date >= ?`).get(monthStart);
+  const officeQ = sql(`
+    SELECT COALESCE(SUM(CASE WHEN direction = 'out' AND category = ANY(?::text[]) THEN amount
+                             WHEN direction = 'in' AND category = ? THEN -amount ELSE 0 END), 0) AS v
+    FROM expenses WHERE entry_date >= ?`).get(`{${EXPENSE_CATEGORIES.map((c) => `"${c}"`).join(",")}}`, OTHER_INCOME, monthStart);
   const cashQ = sql(`SELECT COALESCE(SUM(CASE direction WHEN 'in' THEN amount ELSE -amount END),0) AS v FROM payments WHERE pay_date = ?`).get(t);
   const upcomingQ = sql(`
     SELECT s.*, b.pnr, b.id AS booking_id, c.name AS customer_name,
@@ -294,9 +299,9 @@ export async function dashboard() {
     WHERE s.flight_date BETWEEN ? AND ?
       AND NOT EXISTS (SELECT 1 FROM adjustments a WHERE a.booking_id = b.id AND a.kind = 'refund')
     ORDER BY s.flight_date, s.dep_time LIMIT 10`).all(t, addDays(t, 7));
-  const [customers, vendors, month, cashIn, upcoming, recent] = (await Promise.all([
-    listCustomers(), listVendors(), monthQ, cashQ, upcomingQ, listBookings({ limit: 6 }),
-  ])) as unknown as [Awaited<ReturnType<typeof listCustomers>>, Awaited<ReturnType<typeof listVendors>>, { n: number; sales: number; profit: number }, { v: number }, (Segment & { pnr: string | null; booking_id: number; customer_name: string; passenger_names: string | null })[], BookingRow[]];
+  const [customers, vendors, month, cashIn, upcoming, recent, office] = (await Promise.all([
+    listCustomers(), listVendors(), monthQ, cashQ, upcomingQ, listBookings({ limit: 6 }), officeQ,
+  ])) as unknown as [Awaited<ReturnType<typeof listCustomers>>, Awaited<ReturnType<typeof listVendors>>, { n: number; sales: number; profit: number }, { v: number }, (Segment & { pnr: string | null; booking_id: number; customer_name: string; passenger_names: string | null })[], BookingRow[], { v: number }];
   const dueCustomers = customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 6);
   return {
     customersOwe: sum(customers.filter((c) => c.balance > 0).map((c) => c.balance)),
@@ -304,9 +309,114 @@ export async function dashboard() {
     oweVendors: sum(vendors.filter((v) => v.balance > 0).map((v) => v.balance)),
     vendorsOwe: sum(vendors.filter((v) => v.balance < 0).map((v) => -v.balance)),
     month,
+    /** office expenses minus other income, this month */
+    officeNet: office.v,
+    netProfit: month.profit - office.v,
     cashToday: cashIn.v,
     upcoming,
     dueCustomers,
     recent,
+  };
+}
+
+export type BookEntry = {
+  key: string;
+  date: string;
+  direction: "in" | "out";
+  amount: number;
+  method: string;
+  note: string | null;
+  /** "customer" | "vendor" for ticket payments, "office" for expenses */
+  source: "customer" | "vendor" | "office";
+  title: string;
+  href: string | null;
+  bookingId: number | null;
+  pnr: string | null;
+  expenseId: number | null;
+  balance: number;
+};
+
+/** Every rupee in and out (ticket payments + office entries), with profit for the period. */
+export async function accounts(opts: { from: string; to: string }) {
+  await requireOwner();
+  const { from, to } = opts;
+  // ticket payments and office entries as one list of money in / out
+  const MOVES = `
+    SELECT 'p' AS src, p.id, p.pay_date AS d, p.direction, p.amount, p.method, p.note, p.party AS source, NULL AS category,
+      p.customer_id, p.vendor_id, p.booking_id, c.name AS customer_name, v.name AS vendor_name, b.pnr
+    FROM payments p
+    LEFT JOIN customers c ON c.id = p.customer_id
+    LEFT JOIN vendors v ON v.id = p.vendor_id
+    LEFT JOIN bookings b ON b.id = p.booking_id
+    UNION ALL
+    SELECT 'e', e.id, e.entry_date, e.direction, e.amount, e.method, e.note, 'office', e.category,
+      NULL, NULL, NULL, NULL, NULL, NULL
+    FROM expenses e`;
+  const NET = "COALESCE(SUM(CASE direction WHEN 'in' THEN amount ELSE -amount END), 0)";
+  type Move = {
+    src: "p" | "e"; id: number; d: string; direction: "in" | "out"; amount: number; method: string; note: string | null;
+    source: "customer" | "vendor" | "office"; category: string | null;
+    customer_id: number | null; vendor_id: number | null; booking_id: number | null;
+    customer_name: string | null; vendor_name: string | null; pnr: string | null;
+  };
+  const [byMethod, opening, moves, ticket, byCategory] = (await Promise.all([
+    sql(`SELECT method, ${NET} AS total FROM (${MOVES}) m GROUP BY method ORDER BY method`).all(),
+    sql(`SELECT ${NET} AS v FROM (${MOVES}) m WHERE d < ?`).get(from),
+    sql(`SELECT * FROM (${MOVES}) m WHERE d BETWEEN ? AND ? ORDER BY d, src DESC, id`).all(from, to),
+    sql(`SELECT COUNT(*) AS n, COALESCE(SUM(t.charge - t.net_cost), 0) AS profit
+         FROM bookings b JOIN booking_totals t ON t.booking_id = b.id WHERE b.booking_date BETWEEN ? AND ?`).get(from, to),
+    sql(`SELECT category, direction, SUM(amount) AS total, COUNT(*) AS n FROM expenses
+         WHERE entry_date BETWEEN ? AND ? GROUP BY category, direction ORDER BY total DESC`).all(from, to),
+  ])) as unknown as [
+    { method: string; total: number }[],
+    { v: number },
+    Move[],
+    { n: number; profit: number },
+    { category: string; direction: "in" | "out"; total: number; n: number }[],
+  ];
+
+  let bal = opening.v;
+  const book: BookEntry[] = moves.map((m) => {
+    bal += m.direction === "in" ? m.amount : -m.amount;
+    let title: string;
+    let href: string | null = null;
+    if (m.source === "customer") {
+      title = m.direction === "in" ? `From ${m.customer_name}` : `Refund to ${m.customer_name}`;
+      href = `/customers/${m.customer_id}`;
+    } else if (m.source === "vendor") {
+      title = m.direction === "out" ? `Paid ${m.vendor_name}` : `Returned by ${m.vendor_name}`;
+      href = `/vendors/${m.vendor_id}`;
+    } else {
+      title = m.category ?? "Office";
+    }
+    return {
+      key: `${m.src}${m.id}`, date: m.d, direction: m.direction, amount: m.amount, method: m.method, note: m.note,
+      source: m.source, title, href, bookingId: m.booking_id, pnr: m.pnr,
+      expenseId: m.src === "e" ? m.id : null, balance: bal,
+    };
+  });
+
+  const isExpense = (c: string) => (EXPENSE_CATEGORIES as readonly string[]).includes(c);
+  const sumWhere = (pred: (r: (typeof byCategory)[number]) => boolean) => byCategory.filter(pred).reduce((a, r) => a + r.total, 0);
+  const officeExpenses = sumWhere((r) => r.direction === "out" && isExpense(r.category));
+  const otherIncome = sumWhere((r) => r.direction === "in" && r.category === OTHER_INCOME);
+  const inPeriod = book.reduce((a, e) => a + (e.direction === "in" ? e.amount : 0), 0);
+  const outPeriod = book.reduce((a, e) => a + (e.direction === "out" ? e.amount : 0), 0);
+
+  return {
+    inHand: byMethod.reduce((a, r) => a + r.total, 0),
+    byMethod: byMethod.filter((r) => r.total !== 0),
+    opening: opening.v,
+    closing: bal,
+    inPeriod,
+    outPeriod,
+    book,
+    tickets: ticket.n,
+    ticketProfit: ticket.profit,
+    otherIncome,
+    officeExpenses,
+    netProfit: ticket.profit + otherIncome - officeExpenses,
+    expensesByCategory: byCategory.filter((r) => r.direction === "out"),
+    moneyInByCategory: byCategory.filter((r) => r.direction === "in"),
   };
 }

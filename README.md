@@ -87,6 +87,13 @@ database calls, and each one crosses the distance between the server and the dat
 - **Profit** per booking = what the customer pays − what the vendor charges (after reissues/refunds).
 - Vendor payments can be linked to one ticket or left "on account" (e.g. paid for 2 of 5 tickets).
 
+## Accounts (profit, loss and office expenses)
+The **Accounts** screen puts every rupee in one book: customer payments (+), vendor payments (−), and office entries.
+- **Add expense:** rent, salaries, bills, and so on. These lower profit. "Owner took money" lowers cash but not profit.
+- **Money in:** "Opening balance" (your cash on the first day) and "Owner added money" raise cash but not profit. "Other income" counts as profit.
+- **Net profit** for a period = ticket profit (sale − cost, after reissues and refunds) + other income − office expenses.
+- **Money in hand** = everything received − everything paid, split by Cash, Bank, JazzCash, etc.
+
 ## Printable slip
 
 Booking → **Print slip**. It shows passengers, flights, PNR, ticket numbers and **one amount**,
@@ -101,6 +108,6 @@ Agency address/phone for the slip header: `src/lib/agency.ts`.
 - `src/app/backup/route.ts`, `scripts/restore.mts`: backup download and restore
 - `src/lib/queries.ts`: balances, ledgers, dashboard numbers
 - `src/app/actions.ts`: saving bookings, payments, reissues, refunds
-- `src/app/(app)/…`: screens (dashboard, bookings, customers, vendors, payments)
+- `src/app/(app)/…`: screens (dashboard, bookings, customers, vendors, payments, accounts)
 - `src/app/slip/[id]`: printable slip
 - UI components: shadcn/ui (`src/components/ui`)

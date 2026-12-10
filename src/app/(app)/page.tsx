@@ -30,7 +30,14 @@ export default async function Dashboard() {
         <Stat label="Customers owe you" value={rs(d.customersOwe)} tone={d.customersOwe ? "warn" : "default"} hint={d.owedToCustomers ? `You owe ${rs(d.owedToCustomers)} in refunds` : undefined} />
         <Stat label="You owe vendors" value={rs(d.oweVendors)} tone={d.oweVendors ? "warn" : "default"} hint={d.vendorsOwe ? `Vendors owe you ${rs(d.vendorsOwe)}` : undefined} />
         <Stat label={`Sales in ${monthName}`} value={rs(d.month.sales)} hint={`${d.month.n} ${d.month.n === 1 ? "booking" : "bookings"}`} />
-        <Stat label={`Profit in ${monthName}`} value={rs(d.month.profit)} tone="good" hint={`Cash today: ${rs(d.cashToday)}`} />
+        <Link href="/accounts" className="rounded-xl transition-opacity hover:opacity-85 [&>*]:h-full">
+          <Stat
+            label={`${d.netProfit < 0 ? "Loss" : "Net profit"} in ${monthName}`}
+            value={rs(Math.abs(d.netProfit))}
+            tone={d.netProfit < 0 ? "bad" : "good"}
+            hint={d.officeNet ? `Tickets ${rs(d.month.profit)} · Expenses ${rs(d.officeNet)}` : `Cash today: ${rs(d.cashToday)}`}
+          />
+        </Link>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

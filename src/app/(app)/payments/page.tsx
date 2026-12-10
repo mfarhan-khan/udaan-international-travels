@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Empty, PageHeader, Stat } from "@/components/bits";
 import { PaymentDialog } from "@/components/dialogs";
 import { listPayments, listVendors } from "@/lib/queries";
+import { requireOwner } from "@/lib/auth";
 import { fdate, rs, today } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ function describe(p: Awaited<ReturnType<typeof listPayments>>[number]) {
 }
 
 export default async function PaymentsPage({ searchParams }: PageProps<"/payments">) {
+  await requireOwner(); // before reading today's date
   const sp = await searchParams;
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const party = s("party");

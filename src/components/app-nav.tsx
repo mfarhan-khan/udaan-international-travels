@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Ticket, Users, Building2, Wallet, Plus, LogOut } from "lucide-react";
+import { LayoutDashboard, Ticket, Users, Building2, Wallet, Calculator, Plus, LogOut } from "lucide-react";
 import { signOut } from "@/app/login/actions";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ const NAV = [
   { href: "/customers", label: "Customers", icon: Users },
   { href: "/vendors", label: "Vendors", icon: Building2 },
   { href: "/payments", label: "Payments", icon: Wallet },
+  { href: "/accounts", label: "Accounts", icon: Calculator },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -88,13 +89,13 @@ export function MobileNavView({ pathname }: { pathname: string }) {
           </form>
         </div>
       </header>
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {NAV.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}
             className={cn(
-              "flex flex-col items-center gap-1 py-2 text-[11px] text-muted-foreground",
+              "flex min-w-0 flex-col items-center gap-1 py-2 text-[10px] text-muted-foreground sm:text-[11px]",
               isActive(pathname, href) && "font-medium text-primary",
             )}
           >
