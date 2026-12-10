@@ -261,3 +261,60 @@ export async function deleteVendor(_prev: ActionState, f: FormData): Promise<Act
   refresh();
   return { ok: true };
 }
+
+export async function saveLoanPerson(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const id = idOf(f, "id");
+  const name = str(f, "name");
+  if (!name) return { error: "Enter the person's name." };
+  if (id) {
+    await sql("UPDATE loan_people SET name=?, phone=?, notes=? WHERE id=?").run(name, opt(f, "phone"), opt(f, "notes"), id);
+    refresh();
+    return { ok: true };
+  }
+  const newId = await insertId("INSERT INTO loan_people (name, phone, notes) VALUES (?,?,?)", name, opt(f, "phone"), opt(f, "notes"));
+  redirect(`/loans/${newId}`);
+}
+
+/** Deletes a person only if they have no entries, so no history is lost. */
+export async function deleteLoanPerson(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const id = idOf(f, "id");
+  if (!id) return { error: "Person not found." };
+  const used = (await sql("SELECT COUNT(*) AS n FROM loan_entries WHERE person_id = ?").get(id)) as { n: number };
+  if (used.n > 0) return { error: `Can't delete: this person has ${used.n} ${used.n === 1 ? "entry" : "entries"}. Delete those first.` };
+  await sql("DELETE FROM loan_people WHERE id = ?").run(id);
+  refresh();
+  return { ok: true };
+}
+
+/** out = you gave money; in = you received money. */
+export async function addLoanEntry(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const personId = idOf(f, "person_id");
+  const direction = str(f, "direction") === "in" ? "in" : "out";
+  const amount = money(f, "amount");
+  if (!personId) return { error: "Person missing." };
+  if (!amount || Number.isNaN(amount) || amount <= 0) return { error: "Enter an amount." };
+  await sql("INSERT INTO loan_entries (person_id, entry_date, direction, amount, method, note) VALUES (?,?,?,?,?,?)")
+    .run(personId, str(f, "entry_date") || today(), direction, amount, str(f, "method") || "Cash", opt(f, "note"));
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteLoanEntry(f: FormData) {
+  await requireOwner();
+  const id = idOf(f, "id");
+  if (id) await sql("DELETE FROM loan_entries WHERE id = ?").run(id);
+  refresh();
+}
+
+/** The date total profit is counted from. */
+export async function setProfitStart(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const date = str(f, "profit_start");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Choose a date." };
+  await sql("INSERT INTO settings (key, value) VALUES ('profit_start', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(date);
+  refresh();
+  return { ok: true };
+}

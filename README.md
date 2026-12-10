@@ -94,6 +94,16 @@ The **Accounts** screen puts every rupee in one book: customer payments (+), ven
 - **Net profit** for a period = ticket profit (sale − cost, after reissues and refunds) + other income − office expenses.
 - **Money in hand** = everything received − everything paid, split by Cash, Bank, JazzCash, etc.
 
+## Loans (money lent or borrowed)
+The **Loans** tab (under **More** on phones) is for people who are not customers or vendors.
+- Add a person, then record **I gave money** (lent, or paid back) or **I received money** (borrowed, or got paid back).
+- Balance shows "Owes you" or "You owe".
+- Loans change **money in hand** and show in the Account book, but never change profit.
+
+## Total profit and its start date
+Accounts and the Dashboard show **Total profit since <date>**. Tap ✎ on Accounts to change the date.
+It is stored in the `settings` table as `profit_start`.
+
 ## Printable slip
 
 Booking → **Print slip**. It shows passengers, flights, PNR, ticket numbers and **one amount**,
@@ -108,6 +118,6 @@ Agency address/phone for the slip header: `src/lib/agency.ts`.
 - `src/app/backup/route.ts`, `scripts/restore.mts`: backup download and restore
 - `src/lib/queries.ts`: balances, ledgers, dashboard numbers
 - `src/app/actions.ts`: saving bookings, payments, reissues, refunds
-- `src/app/(app)/…`: screens (dashboard, bookings, customers, vendors, payments, accounts)
+- `src/app/(app)/…`: screens (dashboard, bookings, customers, vendors, payments, accounts, loans)
 - `src/app/slip/[id]`: printable slip
 - UI components: shadcn/ui (`src/components/ui`)

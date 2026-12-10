@@ -270,7 +270,7 @@ export async function listPayments(opts: { party?: string; from?: string; to?: s
   if (opts.to) { where.push("p.pay_date <= ?"); params.push(opts.to); }
   if (opts.method) { where.push("p.method = ?"); params.push(opts.method); }
   return (await sql(`
-    SELECT p.*, c.name AS customer_name, v.name AS vendor_name, b.pnr
+    SELECT p.*, c.name AS customer_name, v.name AS vendor_name, b.pnr, p.created_at AS ts
     FROM payments p
     LEFT JOIN customers c ON c.id = p.customer_id
     LEFT JOIN vendors v ON v.id = p.vendor_id
@@ -299,9 +299,9 @@ export async function dashboard() {
     WHERE s.flight_date BETWEEN ? AND ?
       AND NOT EXISTS (SELECT 1 FROM adjustments a WHERE a.booking_id = b.id AND a.kind = 'refund')
     ORDER BY s.flight_date, s.dep_time LIMIT 10`).all(t, addDays(t, 7));
-  const [customers, vendors, month, cashIn, upcoming, recent, office] = (await Promise.all([
-    listCustomers(), listVendors(), monthQ, cashQ, upcomingQ, listBookings({ limit: 6 }), officeQ,
-  ])) as unknown as [Awaited<ReturnType<typeof listCustomers>>, Awaited<ReturnType<typeof listVendors>>, { n: number; sales: number; profit: number }, { v: number }, (Segment & { pnr: string | null; booking_id: number; customer_name: string; passenger_names: string | null })[], BookingRow[], { v: number }];
+  const [customers, vendors, month, cashIn, upcoming, recent, office, sinceStart] = (await Promise.all([
+    listCustomers(), listVendors(), monthQ, cashQ, upcomingQ, listBookings({ limit: 6 }), officeQ, profitSinceStart(),
+  ])) as unknown as [Awaited<ReturnType<typeof listCustomers>>, Awaited<ReturnType<typeof listVendors>>, { n: number; sales: number; profit: number }, { v: number }, (Segment & { pnr: string | null; booking_id: number; customer_name: string; passenger_names: string | null })[], BookingRow[], { v: number }, Awaited<ReturnType<typeof profitSinceStart>>];
   const dueCustomers = customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 6);
   return {
     customersOwe: sum(customers.filter((c) => c.balance > 0).map((c) => c.balance)),
@@ -312,6 +312,7 @@ export async function dashboard() {
     /** office expenses minus other income, this month */
     officeNet: office.v,
     netProfit: month.profit - office.v,
+    sinceStart,
     cashToday: cashIn.v,
     upcoming,
     dueCustomers,
@@ -326,53 +327,61 @@ export type BookEntry = {
   amount: number;
   method: string;
   note: string | null;
-  /** "customer" | "vendor" for ticket payments, "office" for expenses */
-  source: "customer" | "vendor" | "office";
+  /** "customer" | "vendor" for ticket payments, "office" for expenses, "loan" for money lent or borrowed */
+  source: "customer" | "vendor" | "office" | "loan";
   title: string;
   href: string | null;
   bookingId: number | null;
   pnr: string | null;
   expenseId: number | null;
+  loanEntryId: number | null;
   balance: number;
 };
 
-/** Every rupee in and out (ticket payments + office entries), with profit for the period. */
+/** Every rupee in and out (ticket payments, office entries, loans), with profit for the period. */
 export async function accounts(opts: { from: string; to: string }) {
   await requireOwner();
   const { from, to } = opts;
-  // ticket payments and office entries as one list of money in / out
+  // all money in / out as one list; for loans, category = person's name and customer_id = person's id
   const MOVES = `
     SELECT 'p' AS src, p.id, p.pay_date AS d, p.direction, p.amount, p.method, p.note, p.party AS source, NULL AS category,
-      p.customer_id, p.vendor_id, p.booking_id, c.name AS customer_name, v.name AS vendor_name, b.pnr
+      p.customer_id, p.vendor_id, p.booking_id, c.name AS customer_name, v.name AS vendor_name, b.pnr, p.created_at AS ts
     FROM payments p
     LEFT JOIN customers c ON c.id = p.customer_id
     LEFT JOIN vendors v ON v.id = p.vendor_id
     LEFT JOIN bookings b ON b.id = p.booking_id
     UNION ALL
     SELECT 'e', e.id, e.entry_date, e.direction, e.amount, e.method, e.note, 'office', e.category,
-      NULL, NULL, NULL, NULL, NULL, NULL
-    FROM expenses e`;
+      NULL, NULL, NULL, NULL, NULL, NULL, e.created_at
+    FROM expenses e
+    UNION ALL
+    SELECT 'l', l.id, l.entry_date, l.direction, l.amount, l.method, l.note, 'loan', lp.name,
+      l.person_id, NULL, NULL, NULL, NULL, NULL, l.created_at
+    FROM loan_entries l JOIN loan_people lp ON lp.id = l.person_id`;
   const NET = "COALESCE(SUM(CASE direction WHEN 'in' THEN amount ELSE -amount END), 0)";
   type Move = {
-    src: "p" | "e"; id: number; d: string; direction: "in" | "out"; amount: number; method: string; note: string | null;
-    source: "customer" | "vendor" | "office"; category: string | null;
+    src: "p" | "e" | "l"; id: number; d: string; direction: "in" | "out"; amount: number; method: string; note: string | null;
+    source: "customer" | "vendor" | "office" | "loan"; category: string | null;
     customer_id: number | null; vendor_id: number | null; booking_id: number | null;
     customer_name: string | null; vendor_name: string | null; pnr: string | null;
   };
-  const [byMethod, opening, moves, ticket, byCategory] = (await Promise.all([
+  const [byMethod, opening, moves, period, byCategory, sinceStart, loans] = (await Promise.all([
     sql(`SELECT method, ${NET} AS total FROM (${MOVES}) m GROUP BY method ORDER BY method`).all(),
     sql(`SELECT ${NET} AS v FROM (${MOVES}) m WHERE d < ?`).get(from),
-    sql(`SELECT * FROM (${MOVES}) m WHERE d BETWEEN ? AND ? ORDER BY d, src DESC, id`).all(from, to),
-    sql(`SELECT COUNT(*) AS n, COALESCE(SUM(t.charge - t.net_cost), 0) AS profit
-         FROM bookings b JOIN booking_totals t ON t.booking_id = b.id WHERE b.booking_date BETWEEN ? AND ?`).get(from, to),
+    sql(`SELECT * FROM (${MOVES}) m WHERE d BETWEEN ? AND ? ORDER BY d, ts, id`).all(from, to),
+    profitBetween(from, to),
     sql(`SELECT category, direction, SUM(amount) AS total, COUNT(*) AS n FROM expenses
          WHERE entry_date BETWEEN ? AND ? GROUP BY category, direction ORDER BY total DESC`).all(from, to),
+    profitSinceStart(),
+    loanTotals(),
   ])) as unknown as [
     { method: string; total: number }[],
     { v: number },
     Move[],
-    { n: number; profit: number },
+    Awaited<ReturnType<typeof profitBetween>>,
     { category: string; direction: "in" | "out"; total: number; n: number }[],
+    Awaited<ReturnType<typeof profitSinceStart>>,
+    Awaited<ReturnType<typeof loanTotals>>,
   ];
 
   let bal = opening.v;
@@ -386,20 +395,19 @@ export async function accounts(opts: { from: string; to: string }) {
     } else if (m.source === "vendor") {
       title = m.direction === "out" ? `Paid ${m.vendor_name}` : `Returned by ${m.vendor_name}`;
       href = `/vendors/${m.vendor_id}`;
+    } else if (m.source === "loan") {
+      title = m.direction === "out" ? `Gave to ${m.category}` : `Received from ${m.category}`;
+      href = `/loans/${m.customer_id}`;
     } else {
       title = m.category ?? "Office";
     }
     return {
       key: `${m.src}${m.id}`, date: m.d, direction: m.direction, amount: m.amount, method: m.method, note: m.note,
       source: m.source, title, href, bookingId: m.booking_id, pnr: m.pnr,
-      expenseId: m.src === "e" ? m.id : null, balance: bal,
+      expenseId: m.src === "e" ? m.id : null, loanEntryId: m.src === "l" ? m.id : null, balance: bal,
     };
   });
 
-  const isExpense = (c: string) => (EXPENSE_CATEGORIES as readonly string[]).includes(c);
-  const sumWhere = (pred: (r: (typeof byCategory)[number]) => boolean) => byCategory.filter(pred).reduce((a, r) => a + r.total, 0);
-  const officeExpenses = sumWhere((r) => r.direction === "out" && isExpense(r.category));
-  const otherIncome = sumWhere((r) => r.direction === "in" && r.category === OTHER_INCOME);
   const inPeriod = book.reduce((a, e) => a + (e.direction === "in" ? e.amount : 0), 0);
   const outPeriod = book.reduce((a, e) => a + (e.direction === "out" ? e.amount : 0), 0);
 
@@ -411,12 +419,96 @@ export async function accounts(opts: { from: string; to: string }) {
     inPeriod,
     outPeriod,
     book,
-    tickets: ticket.n,
-    ticketProfit: ticket.profit,
-    otherIncome,
-    officeExpenses,
-    netProfit: ticket.profit + otherIncome - officeExpenses,
+    tickets: period.bookings,
+    ticketProfit: period.ticketProfit,
+    otherIncome: period.otherIncome,
+    officeExpenses: period.expenses,
+    netProfit: period.profit,
     expensesByCategory: byCategory.filter((r) => r.direction === "out"),
     moneyInByCategory: byCategory.filter((r) => r.direction === "in"),
+    sinceStart,
+    loans,
+  };
+}
+
+/** The date profit is counted from (set on the Accounts page). */
+export async function getProfitStart() {
+  const row = (await sql("SELECT value FROM settings WHERE key = 'profit_start'").get()) as { value: string } | undefined;
+  return row?.value ?? today();
+}
+
+const EXPENSE_LIST = `{${EXPENSE_CATEGORIES.map((c) => `"${c}"`).join(",")}}`;
+
+/** Ticket profit + other income - office expenses, between two dates (inclusive). Loans never count. */
+async function profitBetween(from: string, to: string) {
+  const [ticket, office] = (await Promise.all([
+    sql(`SELECT COUNT(*) AS n, COALESCE(SUM(t.charge - t.net_cost), 0) AS v
+         FROM bookings b JOIN booking_totals t ON t.booking_id = b.id WHERE b.booking_date BETWEEN ? AND ?`).get(from, to),
+    sql(`SELECT
+           COALESCE(SUM(CASE WHEN direction = 'in' AND category = ? THEN amount ELSE 0 END), 0) AS income,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND category = ANY(?::text[]) THEN amount ELSE 0 END), 0) AS expenses
+         FROM expenses WHERE entry_date BETWEEN ? AND ?`).get(OTHER_INCOME, EXPENSE_LIST, from, to),
+  ])) as unknown as [{ n: number; v: number }, { income: number; expenses: number }];
+  return {
+    bookings: ticket.n,
+    ticketProfit: ticket.v,
+    otherIncome: office.income,
+    expenses: office.expenses,
+    profit: ticket.v + office.income - office.expenses,
+  };
+}
+
+/** Total profit from the start date until today. */
+export async function profitSinceStart() {
+  await requireOwner();
+  const start = await getProfitStart();
+  const t = today();
+  return { start, ...(await profitBetween(start, t > start ? t : start)) };
+}
+
+export type LoanPerson = { id: number; name: string; phone: string | null; notes: string | null };
+
+/** Positive balance = they owe you; negative = you owe them. */
+const LOAN_BALANCE = `COALESCE((SELECT SUM(CASE l.direction WHEN 'out' THEN l.amount ELSE -l.amount END) FROM loan_entries l WHERE l.person_id = lp.id), 0)`;
+
+export async function loanTotals() {
+  await requireOwner();
+  const rows = (await sql(`SELECT ${LOAN_BALANCE} AS balance FROM loan_people lp`).all()) as unknown as { balance: number }[];
+  return {
+    owedToYou: rows.filter((r) => r.balance > 0).reduce((a, r) => a + r.balance, 0),
+    youOwe: rows.filter((r) => r.balance < 0).reduce((a, r) => a - r.balance, 0),
+  };
+}
+
+export async function listLoanPeople() {
+  await requireOwner();
+  return (await sql(`
+    SELECT lp.*, ${LOAN_BALANCE} AS balance,
+      (SELECT COUNT(*) FROM loan_entries l WHERE l.person_id = lp.id) AS entries,
+      (SELECT MAX(entry_date) FROM loan_entries l WHERE l.person_id = lp.id) AS last_date
+    FROM loan_people lp
+    ORDER BY last_date DESC NULLS LAST, lp.id DESC`).all()) as unknown as (LoanPerson & { balance: number; entries: number; last_date: string | null })[];
+}
+
+export type LoanEntry = { id: number; entry_date: string; direction: "in" | "out"; amount: number; method: string; note: string | null; balance: number };
+
+export async function loanLedger(personId: number) {
+  await requireOwner();
+  const [person, rows] = (await Promise.all([
+    sql("SELECT * FROM loan_people WHERE id = ?").get(personId),
+    sql("SELECT * FROM loan_entries WHERE person_id = ? ORDER BY entry_date, id").all(personId),
+  ])) as unknown as [LoanPerson | undefined, Omit<LoanEntry, "balance">[]];
+  if (!person) return null;
+  let bal = 0;
+  const entries: LoanEntry[] = rows.map((r) => {
+    bal += r.direction === "out" ? r.amount : -r.amount;
+    return { ...r, balance: bal };
+  });
+  return {
+    person,
+    entries,
+    balance: bal,
+    given: rows.filter((r) => r.direction === "out").reduce((a, r) => a + r.amount, 0),
+    received: rows.filter((r) => r.direction === "in").reduce((a, r) => a + r.amount, 0),
   };
 }

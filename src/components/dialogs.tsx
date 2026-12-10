@@ -3,7 +3,7 @@
 import { useActionState, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { addAdjustment, addExpense, addPayment, saveCustomer, saveVendor, type ActionState } from "@/app/actions";
+import { addAdjustment, addExpense, addLoanEntry, addPayment, saveLoanPerson, setProfitStart, saveCustomer, saveVendor, type ActionState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -235,6 +235,73 @@ export function ExpenseDialog({ trigger, direction }: { trigger: ReactNode; dire
       </F>
       <F label="Note (optional)" htmlFor="enote">
         <Input id="enote" name="note" placeholder={out ? "e.g. December rent" : "e.g. Cash in drawer on 1 Dec"} />
+      </F>
+    </FormDialog>
+  );
+}
+
+export function LoanPersonDialog({ trigger, person }: { trigger: ReactNode; person?: { id: number; name: string; phone: string | null; notes: string | null } }) {
+  return (
+    <FormDialog
+      trigger={trigger}
+      title={person ? "Edit person" : "Add person"}
+      description={person ? undefined : "Someone you lend money to or borrow money from."}
+      action={saveLoanPerson}
+      success="Saved"
+    >
+      {person && <input type="hidden" name="id" value={person.id} />}
+      <F label="Name" htmlFor="lname"><Input id="lname" name="name" defaultValue={person?.name} autoFocus placeholder="Ali Bhai" /></F>
+      <F label="Phone" htmlFor="lphone"><Input id="lphone" name="phone" defaultValue={person?.phone ?? ""} inputMode="tel" /></F>
+      <F label="Notes" htmlFor="lnotes"><Textarea id="lnotes" name="notes" defaultValue={person?.notes ?? ""} rows={2} /></F>
+    </FormDialog>
+  );
+}
+
+export function LoanEntryDialog({ trigger, personId, personName, direction }: { trigger: ReactNode; personId: number; personName: string; direction: "in" | "out" }) {
+  const gave = direction === "out";
+  return (
+    <FormDialog
+      trigger={trigger}
+      title={gave ? "I gave money" : "I received money"}
+      description={
+        gave
+          ? `Money you gave ${personName}: a loan to them, or paying back what you borrowed.`
+          : `Money you got from ${personName}: borrowing from them, or them paying you back.`
+      }
+      action={addLoanEntry}
+      success="Saved"
+    >
+      <input type="hidden" name="person_id" value={personId} />
+      <input type="hidden" name="direction" value={direction} />
+      <div className="grid grid-cols-2 gap-3">
+        <F label="Amount (Rs)" htmlFor="lamount">
+          <Input id="lamount" name="amount" inputMode="numeric" autoFocus className="num" />
+        </F>
+        <F label="Date" htmlFor="lentry_date">
+          <Input id="lentry_date" name="entry_date" type="date" defaultValue={today()} />
+        </F>
+      </div>
+      <F label={gave ? "Paid from" : "Received in"}>
+        <MethodSelect />
+      </F>
+      <F label="Note (optional)" htmlFor="lnote">
+        <Input id="lnote" name="note" placeholder={gave ? "e.g. Loan for 3 months" : "e.g. For new office"} />
+      </F>
+    </FormDialog>
+  );
+}
+
+export function ProfitStartDialog({ trigger, start }: { trigger: ReactNode; start: string }) {
+  return (
+    <FormDialog
+      trigger={trigger}
+      title="Count profit from"
+      description="Total profit adds up everything from this date until today. Older records are kept, just not counted."
+      action={setProfitStart}
+      success="Start date saved"
+    >
+      <F label="Start date" htmlFor="profit_start">
+        <Input id="profit_start" name="profit_start" type="date" defaultValue={start} autoFocus />
       </F>
     </FormDialog>
   );

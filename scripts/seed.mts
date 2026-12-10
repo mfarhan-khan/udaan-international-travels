@@ -162,7 +162,7 @@ const VENDOR_ACCOUNT_PAYMENTS: { vendor: string; day: number; amount: number; me
 ];
 
 await tx(async () => {
-  if (reset) await sql("TRUNCATE expenses, payments, adjustments, segments, passengers, bookings, customers, vendors RESTART IDENTITY").run();
+  if (reset) await sql("TRUNCATE loan_entries, loan_people, expenses, payments, adjustments, segments, passengers, bookings, customers, vendors RESTART IDENTITY").run();
   const id = async (text: string, ...p: (string | number | null)[]) => Number((await sql(`${text} RETURNING id`).get(...p))!.id);
 
   const vendorId = new Map<string, number>();

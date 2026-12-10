@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, PageHeader, Stat, VendorBalance } from "@/components/bits";
 import { VendorDialog } from "@/components/dialogs";
-import { DeleteVendorButton } from "@/components/delete-vendor-button";
+import { CheckedDeleteButton } from "@/components/checked-delete-button";
+import { deleteVendor } from "@/app/actions";
 import { listVendors } from "@/lib/queries";
 import { rs } from "@/lib/format";
 
@@ -49,7 +50,7 @@ export default async function VendorsPage() {
                   <TableCell className="hidden sm:table-cell">{v.phone ?? "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">{v.tickets}</TableCell>
                   <TableCell className="text-right"><VendorBalance value={v.balance} /></TableCell>
-                  <TableCell className="pr-3"><DeleteVendorButton id={v.id} name={v.name} /></TableCell>
+                  <TableCell className="pr-3"><CheckedDeleteButton action={deleteVendor} id={v.id} name={v.name} what="vendor" /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

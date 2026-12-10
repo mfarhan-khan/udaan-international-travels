@@ -75,3 +75,10 @@ export function Field({ label, children, className }: { label: string; children:
     </div>
   );
 }
+
+/** Loan balance: positive = they owe you. */
+export function LoanBalance({ value }: { value: number }) {
+  if (value > 0) return <Badge className="num bg-amber-100 text-amber-800">Owes you {rs(value)}</Badge>;
+  if (value < 0) return <Badge className="num bg-rose-100 text-rose-800">You owe {rs(-value)}</Badge>;
+  return <Badge className="bg-emerald-100 text-emerald-800">Settled</Badge>;
+}

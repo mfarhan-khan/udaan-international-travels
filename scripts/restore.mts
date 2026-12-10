@@ -15,7 +15,9 @@ const backup = JSON.parse(fs.readFileSync(file, "utf8")) as { app?: string; tabl
 if (backup.app !== "udaan") throw new Error("This is not an Udaan backup file.");
 
 // parents before children
-const ORDER = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments", "expenses"];
+const ORDER = ["customers", "vendors", "bookings", "passengers", "segments", "adjustments", "payments", "expenses", "loan_people", "loan_entries", "settings"];
+// tables without a numeric id column
+const NO_ID = new Set(["settings"]);
 
 await tx(async () => {
   await sql(`TRUNCATE ${[...ORDER].reverse().join(", ")} RESTART IDENTITY`).run();
@@ -26,10 +28,10 @@ await tx(async () => {
       const cols = Object.keys(chunk[0]);
       const one = `(${cols.map(() => "?").join(",")})`;
       const params = chunk.flatMap((r) => cols.map((c) => (r[c] ?? null) as string | number | null));
-      await sql(`INSERT INTO ${table} (${cols.join(", ")}) OVERRIDING SYSTEM VALUE VALUES ${chunk.map(() => one).join(", ")}`).run(...params);
+      await sql(`INSERT INTO ${table} (${cols.join(", ")}) ${NO_ID.has(table) ? "" : "OVERRIDING SYSTEM VALUE"} VALUES ${chunk.map(() => one).join(", ")}`).run(...params);
     }
     // next new id continues after the restored ones
-    await sql(`SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`).run();
+    if (!NO_ID.has(table)) await sql(`SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`).run();
     console.log(`${table}: ${rows.length}`);
   }
 });

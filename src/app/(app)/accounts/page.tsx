@@ -1,12 +1,12 @@
 import Link from "next/link";
 import Form from "next/form";
-import { ArrowDownLeft, ArrowUpRight, Minus, Plus, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, PageHeader, Stat } from "@/components/bits";
-import { ExpenseDialog } from "@/components/dialogs";
+import { ExpenseDialog, ProfitStartDialog } from "@/components/dialogs";
 import { ConfirmButton } from "@/components/confirm-button";
 import { deleteExpense } from "@/app/actions";
 import { accounts, type BookEntry } from "@/lib/queries";
@@ -21,7 +21,7 @@ export const metadata = { title: "Accounts" };
 
 function Detail({ e }: { e: BookEntry }) {
   const bits = [
-    e.source === "office" ? "Office" : e.source === "customer" ? "Customer" : "Vendor",
+    e.source === "office" ? (e.direction === "in" ? "Money in" : "Office") : { customer: "Customer", vendor: "Vendor", loan: "Loan" }[e.source],
     e.method,
   ];
   return (
@@ -67,6 +67,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
   const a = await accounts({ from, to });
   const rows = [...a.book].reverse(); // newest first
   const profitTone = a.netProfit > 0 ? "good" : a.netProfit < 0 ? "bad" : "default";
+  const total = a.sinceStart;
 
   return (
     <>
@@ -81,8 +82,8 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
         }
       />
 
-      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
-        <Card className="gap-0 py-0 lg:col-span-1">
+      <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <Card className="gap-0 py-0">
           <CardContent className="p-4">
             <div className="text-xs font-medium text-muted-foreground">Money in hand now</div>
             <div className={cn("num mt-1.5 text-2xl font-semibold tracking-tight", a.inHand < 0 && "text-rose-600")}>{rs(a.inHand)}</div>
@@ -97,12 +98,55 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
               </ul>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
-              Everything received minus everything paid. Add your starting cash with “Money in → Opening balance”.
+              Everything received minus everything paid, loans included. Add your starting cash with “Money in → Opening balance”.
             </p>
           </CardContent>
         </Card>
 
-        <Card className="gap-0 py-0 lg:col-span-2">
+        <Card className="gap-0 py-0">
+          <CardContent className="p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-xs font-medium text-muted-foreground">Total profit since {fdate(total.start)}</div>
+              <ProfitStartDialog
+                start={total.start}
+                trigger={<Button variant="ghost" size="icon-xs" className="-mt-1 -mr-1 text-muted-foreground" aria-label="Change start date" title="Change start date"><Pencil /></Button>}
+              />
+            </div>
+            <div className={cn("num mt-1.5 text-2xl font-semibold tracking-tight", total.profit > 0 && "text-emerald-600", total.profit < 0 && "text-rose-600")}>
+              {total.profit < 0 ? "Loss " : ""}{rs(Math.abs(total.profit))}
+            </div>
+            <dl className="mt-3 grid gap-1 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Tickets ({total.bookings})</dt><dd className="num">+{num(total.ticketProfit)}</dd></div>
+              {total.otherIncome > 0 && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Other income</dt><dd className="num">+{num(total.otherIncome)}</dd></div>}
+              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Office expenses</dt><dd className="num">{total.expenses ? `−${num(total.expenses)}` : "0"}</dd></div>
+            </dl>
+            <p className="mt-3 text-xs text-muted-foreground">From the start date until today. Tap ✎ to change the date.</p>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0 py-0 md:col-span-2 lg:col-span-1">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-medium text-muted-foreground">Loans</div>
+              <Link href="/loans" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">Open <ArrowRight className="size-3" /></Link>
+            </div>
+            <dl className="mt-2 grid gap-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-sm">People owe you</dt>
+                <dd className={cn("num text-lg font-semibold", a.loans.owedToYou && "text-amber-600")}>{rs(a.loans.owedToYou)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-sm">You owe people</dt>
+                <dd className={cn("num text-lg font-semibold", a.loans.youOwe && "text-rose-600")}>{rs(a.loans.youOwe)}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-xs text-muted-foreground">Money lent or borrowed. It changes money in hand, not profit.</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card className="gap-0 py-0">
           <CardContent className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs font-medium text-muted-foreground">Profit or loss · {fdate(from)} to {fdate(to)}</div>

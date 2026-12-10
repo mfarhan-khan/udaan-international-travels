@@ -32,10 +32,10 @@ export default async function Dashboard() {
         <Stat label={`Sales in ${monthName}`} value={rs(d.month.sales)} hint={`${d.month.n} ${d.month.n === 1 ? "booking" : "bookings"}`} />
         <Link href="/accounts" className="rounded-xl transition-opacity hover:opacity-85 [&>*]:h-full">
           <Stat
-            label={`${d.netProfit < 0 ? "Loss" : "Net profit"} in ${monthName}`}
-            value={rs(Math.abs(d.netProfit))}
-            tone={d.netProfit < 0 ? "bad" : "good"}
-            hint={d.officeNet ? `Tickets ${rs(d.month.profit)} · Expenses ${rs(d.officeNet)}` : `Cash today: ${rs(d.cashToday)}`}
+            label={`${d.sinceStart.profit < 0 ? "Loss" : "Total profit"} since ${fshort(d.sinceStart.start)}`}
+            value={rs(Math.abs(d.sinceStart.profit))}
+            tone={d.sinceStart.profit < 0 ? "bad" : "good"}
+            hint={`${monthName}: ${d.netProfit < 0 ? "loss " : ""}${rs(Math.abs(d.netProfit))} after expenses`}
           />
         </Link>
       </div>
