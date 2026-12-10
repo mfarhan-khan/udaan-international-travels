@@ -104,6 +104,13 @@ The **Loans** tab (under **More** on phones) is for people who are not customers
 Accounts and the Dashboard show **Total profit since <date>**. Tap ✎ on Accounts to change the date.
 It is stored in the `settings` table as `profit_start`.
 
+## Editing, deleting and search
+
+- Every money entry has a ✎ (edit) and 🗑 (delete) icon: payments, reissues and refunds, office expenses and money in, and loan entries. You'll find them on the Payments tab, the Accounts book, customer and vendor statements, a booking's history and a loan statement.
+- Customers, vendors and loan people can be edited and deleted from their lists. Delete is refused while they still have bookings, payments or entries, so no history is lost by accident.
+- Deleting a booking also deletes its payments, after a warning that says how many.
+- Bookings, Customers, Vendors, Payments, Accounts and Loans each have a search box (name, phone, PNR, note, method or amount).
+
 ## Printable slip
 
 Booking → **Print slip**. It shows passengers, flights, PNR, ticket numbers and **one amount**,

@@ -124,17 +124,26 @@ export async function deleteBooking(f: FormData) {
   await requireOwner();
   const id = idOf(f, "id");
   if (!id) return;
-  const n = (await sql("SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?").get(id)) as { n: number };
-  if (n.n > 0) {
-    redirect(`/bookings/${id}?error=has-payments`);
-  }
-  await sql("DELETE FROM bookings WHERE id = ?").run(id);
+  // its payments go with it; passengers, flights, reissues and refunds are removed by the database
+  await tx(async () => {
+    await sql("DELETE FROM payments WHERE booking_id = ?").run(id);
+    await sql("DELETE FROM bookings WHERE id = ?").run(id);
+  });
   redirect("/bookings");
 }
 
-/** Record money in or out, for a customer or a vendor. */
+/** Record money in or out, for a customer or a vendor. With an id, edits amount, date, method and note. */
 export async function addPayment(_prev: ActionState, f: FormData): Promise<ActionState> {
   await requireOwner();
+  const editId = idOf(f, "id");
+  if (editId) {
+    const amt = money(f, "amount");
+    if (!amt || Number.isNaN(amt) || amt <= 0) return { error: "Enter an amount." };
+    await sql("UPDATE payments SET amount=?, pay_date=?, method=?, note=? WHERE id=?")
+      .run(amt, str(f, "pay_date") || today(), str(f, "method") || "Cash", opt(f, "note"), editId);
+    refresh();
+    return { ok: true };
+  }
   const party = str(f, "party") === "vendor" ? "vendor" : "customer";
   const direction = str(f, "direction") === "out" ? "out" : "in";
   const amount = money(f, "amount");
@@ -177,6 +186,13 @@ export async function addAdjustment(_prev: ActionState, f: FormData): Promise<Ac
   if (!bookingId) return { error: "Booking missing." };
   if (Number.isNaN(customerAmount) || Number.isNaN(vendorAmount) || customerAmount < 0 || vendorAmount < 0) return { error: "Amounts must be positive numbers." };
   if (!customerAmount && !vendorAmount) return { error: "Enter at least one amount." };
+  const editId = idOf(f, "id");
+  if (editId) {
+    await sql("UPDATE adjustments SET adj_date=?, customer_amount=?, vendor_amount=?, note=? WHERE id=?")
+      .run(str(f, "adj_date") || today(), customerAmount, vendorAmount, opt(f, "note"), editId);
+    refresh();
+    return { ok: true };
+  }
   await sql(`INSERT INTO adjustments (booking_id, kind, adj_date, customer_amount, vendor_amount, note) VALUES (?,?,?,?,?,?)`)
     .run(bookingId, kind, str(f, "adj_date") || today(), customerAmount, vendorAmount, opt(f, "note"));
   refresh();
@@ -215,6 +231,23 @@ export async function saveCustomer(_prev: ActionState, f: FormData): Promise<Act
   return { ok: true };
 }
 
+/** Deletes a customer only if no booking or payment uses them, so no account history is lost. */
+export async function deleteCustomer(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const id = idOf(f, "id");
+  if (!id) return { error: "Customer not found." };
+  const used = (await sql(`SELECT
+      (SELECT COUNT(*) FROM bookings WHERE customer_id = ?) AS tickets,
+      (SELECT COUNT(*) FROM payments WHERE customer_id = ?) AS payments`).get(id, id)) as { tickets: number; payments: number };
+  if (used.tickets > 0 || used.payments > 0) {
+    const what = [used.tickets && `${used.tickets} booking${used.tickets === 1 ? "" : "s"}`, used.payments && `${used.payments} payment${used.payments === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+    return { error: `Can't delete: this customer has ${what}. Delete those first.` };
+  }
+  await sql("DELETE FROM customers WHERE id = ?").run(id);
+  refresh();
+  return { ok: true };
+}
+
 export async function saveSlipAmount(f: FormData) {
   await requireOwner();
   const id = idOf(f, "id");
@@ -232,8 +265,10 @@ export async function addExpense(_prev: ActionState, f: FormData): Promise<Actio
   const category = str(f, "category");
   if (!amount || Number.isNaN(amount) || amount <= 0) return { error: "Enter an amount." };
   if (!category) return { error: direction === "out" ? "Choose what the money was spent on." : "Choose where the money came from." };
-  await sql("INSERT INTO expenses (entry_date, direction, category, amount, method, note) VALUES (?,?,?,?,?,?)")
-    .run(str(f, "entry_date") || today(), direction, category, amount, str(f, "method") || "Cash", opt(f, "note"));
+  const fields = [str(f, "entry_date") || today(), direction, category, amount, str(f, "method") || "Cash", opt(f, "note")];
+  const editId = idOf(f, "id");
+  if (editId) await sql("UPDATE expenses SET entry_date=?, direction=?, category=?, amount=?, method=?, note=? WHERE id=?").run(...fields, editId);
+  else await sql("INSERT INTO expenses (entry_date, direction, category, amount, method, note) VALUES (?,?,?,?,?,?)").run(...fields);
   refresh();
   return { ok: true };
 }
@@ -296,8 +331,10 @@ export async function addLoanEntry(_prev: ActionState, f: FormData): Promise<Act
   const amount = money(f, "amount");
   if (!personId) return { error: "Person missing." };
   if (!amount || Number.isNaN(amount) || amount <= 0) return { error: "Enter an amount." };
-  await sql("INSERT INTO loan_entries (person_id, entry_date, direction, amount, method, note) VALUES (?,?,?,?,?,?)")
-    .run(personId, str(f, "entry_date") || today(), direction, amount, str(f, "method") || "Cash", opt(f, "note"));
+  const fields = [str(f, "entry_date") || today(), direction, amount, str(f, "method") || "Cash", opt(f, "note")];
+  const editId = idOf(f, "id");
+  if (editId) await sql("UPDATE loan_entries SET entry_date=?, direction=?, amount=?, method=?, note=? WHERE id=? AND person_id=?").run(...fields, editId, personId);
+  else await sql("INSERT INTO loan_entries (entry_date, direction, amount, method, note, person_id) VALUES (?,?,?,?,?,?)").run(...fields, personId);
   refresh();
   return { ok: true };
 }

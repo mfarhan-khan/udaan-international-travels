@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Pencil, Phone, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Pencil, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader, Stat } from "@/components/bits";
 import { LoanEntryDialog, LoanPersonDialog } from "@/components/dialogs";
-import { ConfirmButton } from "@/components/confirm-button";
-import { deleteLoanEntry } from "@/app/actions";
+import { LoanEntryActions } from "@/components/entry-actions";
 import { loanLedger, type LoanEntry } from "@/lib/queries";
 import { fdate, num, rs } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -23,16 +22,7 @@ function balanceText(v: number) {
   return "";
 }
 
-function DeleteEntry({ id }: { id: number }) {
-  return (
-    <form action={deleteLoanEntry}>
-      <input type="hidden" name="id" value={id} />
-      <ConfirmButton message="Delete this entry? Balances will update." variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Delete entry">
-        <Trash2 />
-      </ConfirmButton>
-    </form>
-  );
-}
+
 
 function Label({ e }: { e: LoanEntry }) {
   return <span className="font-medium">{e.direction === "out" ? "You gave" : "You received"}</span>;
@@ -86,7 +76,7 @@ export default async function LoanPersonPage({ params }: PageProps<"/loans/[id]"
                       <TableHead className="text-right">You gave</TableHead>
                       <TableHead className="text-right">You received</TableHead>
                       <TableHead className="text-right">Balance</TableHead>
-                      <TableHead className="w-10 pr-4" />
+                      <TableHead className="w-20 pr-4" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -103,7 +93,7 @@ export default async function LoanPersonPage({ params }: PageProps<"/loans/[id]"
                           <span className={cn(e.balance < 0 && "text-rose-600")}>{num(Math.abs(e.balance))}</span>
                           <span className="ml-1 text-[10px] font-normal text-muted-foreground uppercase">{balanceText(e.balance)}</span>
                         </TableCell>
-                        <TableCell className="pr-4"><DeleteEntry id={e.id} /></TableCell>
+                        <TableCell className="pr-4"><LoanEntryActions l={{ ...e, date: e.entry_date, personId: p.id, personName: p.name }} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -124,7 +114,7 @@ export default async function LoanPersonPage({ params }: PageProps<"/loans/[id]"
                         Bal {num(Math.abs(e.balance))} {balanceText(e.balance)}
                       </div>
                     </div>
-                    <div className="-mr-2"><DeleteEntry id={e.id} /></div>
+                    <div className="-mr-2"><LoanEntryActions l={{ ...e, date: e.entry_date, personId: p.id, personName: p.name }} /></div>
                   </li>
                 ))}
               </ul>

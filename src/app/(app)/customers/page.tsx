@@ -2,6 +2,9 @@ import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CustomerBalance, Empty, PageHeader } from "@/components/bits";
 import { SearchForm } from "@/components/search-form";
+import { CustomerDialog, EditIcon } from "@/components/dialogs";
+import { CheckedDeleteButton } from "@/components/checked-delete-button";
+import { deleteCustomer } from "@/app/actions";
 import { listCustomers } from "@/lib/queries";
 import { fdate } from "@/lib/format";
 
@@ -29,7 +32,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                 <TableHead className="hidden sm:table-cell">Phone</TableHead>
                 <TableHead className="hidden sm:table-cell">Bookings</TableHead>
                 <TableHead className="hidden md:table-cell">Last booking</TableHead>
-                <TableHead className="pr-4 text-right">Balance</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead className="w-20 pr-3"><span className="sr-only">Edit or delete</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -42,7 +46,13 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                   <TableCell className="hidden sm:table-cell">{c.phone ?? "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">{c.bookings}</TableCell>
                   <TableCell className="hidden md:table-cell">{fdate(c.last_booking) || "—"}</TableCell>
-                  <TableCell className="pr-4 text-right"><CustomerBalance value={c.balance} /></TableCell>
+                  <TableCell className="text-right"><CustomerBalance value={c.balance} /></TableCell>
+                  <TableCell className="pr-3">
+                    <div className="flex justify-end">
+                      <CustomerDialog customer={c} trigger={<EditIcon label={`Edit ${c.name}`} />} />
+                      <CheckedDeleteButton action={deleteCustomer} id={c.id} name={c.name} what="customer" />
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

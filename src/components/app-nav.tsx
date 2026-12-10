@@ -85,7 +85,11 @@ export function MobileNavView({ pathname }: { pathname: string }) {
   const moreActive = PHONE_MORE.some((n) => isActive(pathname, n.href));
 
   // close the More menu when the page changes or on a tap outside it
-  useEffect(() => setMoreOpen(false), [pathname]);
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    setMoreOpen(false);
+  }
   useEffect(() => {
     if (!moreOpen) return;
     const close = (e: PointerEvent) => {

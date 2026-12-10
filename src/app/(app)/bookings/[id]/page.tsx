@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { CustomerBalance, PageHeader, TypeBadge, VendorBalance } from "@/components/bits";
 import { AdjustmentDialog, PaymentDialog } from "@/components/dialogs";
 import { ConfirmButton } from "@/components/confirm-button";
-import { deleteAdjustment, deleteBooking, deletePayment } from "@/app/actions";
+import { deleteBooking } from "@/app/actions";
+import { AdjustmentActions, PaymentActions } from "@/components/entry-actions";
 import { getBooking } from "@/lib/queries";
 import { bookingRef, fdate, fshort, rs } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -27,11 +28,10 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
   );
 }
 
-type TimelineItem = { date: string; order: number; icon: React.ElementType; title: string; detail?: string; amount?: string; tone?: "in" | "out" | "neutral"; del?: { action: (f: FormData) => Promise<void>; id: number; what: string } };
+type TimelineItem = { date: string; order: number; icon: React.ElementType; title: string; detail?: string; amount?: string; tone?: "in" | "out" | "neutral"; actions?: React.ReactNode };
 
-export default async function BookingPage({ params, searchParams }: PageProps<"/bookings/[id]">) {
+export default async function BookingPage({ params }: PageProps<"/bookings/[id]">) {
   const { id } = await params;
-  const sp = await searchParams;
   const data = await getBooking(Number(id));
   if (!data) notFound();
   const { booking: b, passengers, segments, adjustments, payments } = data;
@@ -56,7 +56,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
         a.note,
       ].filter(Boolean).join(" · "),
       tone: "neutral",
-      del: { action: deleteAdjustment, id: a.id, what: a.kind },
+      actions: <AdjustmentActions a={a} />,
     })),
     ...payments.map<TimelineItem>((p) => {
       const t =
@@ -67,7 +67,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
         date: p.pay_date, order: 10000 + p.id, icon: p.direction === "in" ? ArrowDownLeft : ArrowUpRight,
         title: t, detail: [p.method, p.note].filter(Boolean).join(" · "),
         amount: `${p.direction === "in" ? "+" : "−"}${rs(p.amount)}`, tone: p.direction,
-        del: { action: deletePayment, id: p.id, what: "payment" },
+        actions: <PaymentActions p={p} />,
       };
     }),
   ].sort((x, y) => (x.date === y.date ? x.order - y.order : x.date < y.date ? -1 : 1));
@@ -94,12 +94,6 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           </>
         }
       />
-
-      {sp.error === "has-payments" && (
-        <p className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          This booking has payments, so it can&apos;t be deleted. Delete its payments first, or add a refund instead.
-        </p>
-      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="gap-3">
@@ -287,14 +281,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
                   </div>
                   <div className="flex items-center gap-1">
                     {t.amount && <span className={cn("num text-sm font-medium whitespace-nowrap", t.tone === "in" ? "text-emerald-600" : "text-amber-700")}>{t.amount}</span>}
-                    {t.del && (
-                      <form action={t.del.action}>
-                        <input type="hidden" name="id" value={t.del.id} />
-                        <ConfirmButton message={`Delete this ${t.del.what}? Balances will update.`} variant="ghost" size="icon-sm" className="text-muted-foreground opacity-60 hover:opacity-100" aria-label="Delete">
-                          <Trash2 />
-                        </ConfirmButton>
-                      </form>
-                    )}
+                    {t.actions}
                   </div>
                 </div>
               </li>
@@ -305,7 +292,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
 
       <form action={deleteBooking} className="mt-6 flex justify-end">
         <input type="hidden" name="id" value={b.id} />
-        <ConfirmButton message="Delete this booking permanently? This can't be undone." variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
+        <ConfirmButton message={payments.length ? `Delete this booking and its ${payments.length} payment${payments.length === 1 ? "" : "s"}? Balances and money in hand will update. This can't be undone.` : "Delete this booking permanently? This can't be undone."} variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
           <Trash2 /> Delete booking
         </ConfirmButton>
       </form>

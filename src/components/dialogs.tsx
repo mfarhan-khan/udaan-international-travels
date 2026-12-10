@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { addAdjustment, addExpense, addLoanEntry, addPayment, saveLoanPerson, setProfitStart, saveCustomer, saveVendor, type ActionState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,19 @@ import { today, num } from "@/lib/format";
 import { IN_CATEGORIES, OUT_CATEGORIES } from "@/lib/expenses";
 
 type Action = (prev: ActionState, f: FormData) => Promise<ActionState>;
+
+/** An existing money entry being edited. */
+export type EditEntry = { id: number; amount: number; date: string; method: string; note: string | null };
+export type EditPayment = EditEntry;
+
+/** Small pencil button used as the trigger for edit dialogs in lists. */
+export function EditIcon({ label = "Edit", ...props }: { label?: string } & React.ComponentProps<typeof Button>) {
+  return (
+    <Button type="button" variant="ghost" size="icon-sm" className="relative z-10 text-muted-foreground hover:text-foreground" aria-label={label} title={label} {...props}>
+      <Pencil />
+    </Button>
+  );
+}
 
 function FormDialog({
   trigger,
@@ -87,6 +100,7 @@ export function PaymentDialog({
   vendors,
   bookings,
   suggested,
+  edit,
 }: {
   trigger: ReactNode;
   party: "customer" | "vendor";
@@ -99,9 +113,16 @@ export function PaymentDialog({
   vendors?: { id: number; name: string }[];
   bookings?: { id: number; label: string }[];
   suggested?: number;
+  /** existing payment to change */
+  edit?: EditPayment;
 }) {
+  if (edit) {
+    vendors = undefined;
+    bookings = undefined;
+  }
   return (
     <FormDialog trigger={trigger} title={title} description={description} action={addPayment} success="Payment saved">
+      {edit && <input type="hidden" name="id" value={edit.id} />}
       <input type="hidden" name="party" value={party} />
       <input type="hidden" name="direction" value={direction} />
       {bookingId && <input type="hidden" name="booking_id" value={bookingId} />}
@@ -117,14 +138,14 @@ export function PaymentDialog({
       )}
       <div className="grid grid-cols-2 gap-3">
         <F label="Amount (Rs)" htmlFor="amount">
-          <Input id="amount" name="amount" inputMode="numeric" autoFocus defaultValue={suggested && suggested > 0 ? num(suggested) : ""} className="num" />
+          <Input id="amount" name="amount" inputMode="numeric" autoFocus defaultValue={edit ? num(edit.amount) : suggested && suggested > 0 ? num(suggested) : ""} className="num" />
         </F>
         <F label="Date" htmlFor="pay_date">
-          <Input id="pay_date" name="pay_date" type="date" defaultValue={today()} />
+          <Input id="pay_date" name="pay_date" type="date" defaultValue={edit?.date ?? today()} />
         </F>
       </div>
       <F label="Method">
-        <MethodSelect />
+        <MethodSelect defaultValue={edit?.method} />
       </F>
       {!bookingId && bookings && bookings.length > 0 && (
         <F label="For ticket (optional)">
@@ -135,41 +156,42 @@ export function PaymentDialog({
         </F>
       )}
       <F label="Note (optional)" htmlFor="note">
-        <Input id="note" name="note" placeholder="e.g. Paid for 2 of 5 tickets" />
+        <Input id="note" name="note" defaultValue={edit?.note ?? ""} placeholder="e.g. Paid for 2 of 5 tickets" />
       </F>
     </FormDialog>
   );
 }
 
-export function AdjustmentDialog({ trigger, kind, bookingId }: { trigger: ReactNode; kind: "reissue" | "refund"; bookingId: number }) {
+export function AdjustmentDialog({ trigger, kind, bookingId, edit }: { trigger: ReactNode; kind: "reissue" | "refund"; bookingId: number; edit?: { id: number; date: string; customer_amount: number; vendor_amount: number; note: string | null } }) {
   const reissue = kind === "reissue";
   return (
     <FormDialog
       trigger={trigger}
-      title={reissue ? "Add reissue" : "Add refund"}
+      title={`${edit ? "Edit" : "Add"} ${reissue ? "reissue" : "refund"}`}
       description={
         reissue
           ? "Date change or reissue. Extra charge goes to the customer, extra cost to the vendor."
           : "Ticket refunded. Enter what you return to the customer and what the vendor returns to you."
       }
       action={addAdjustment}
-      success={reissue ? "Reissue added" : "Refund added"}
+      success={reissue ? "Reissue saved" : "Refund saved"}
     >
+      {edit && <input type="hidden" name="id" value={edit.id} />}
       <input type="hidden" name="booking_id" value={bookingId} />
       <input type="hidden" name="kind" value={kind} />
       <div className="grid grid-cols-2 gap-3">
         <F label={reissue ? "Charge customer (Rs)" : "Refund to customer (Rs)"} htmlFor="customer_amount">
-          <Input id="customer_amount" name="customer_amount" inputMode="numeric" autoFocus className="num" />
+          <Input id="customer_amount" name="customer_amount" inputMode="numeric" autoFocus defaultValue={edit?.customer_amount ? num(edit.customer_amount) : ""} className="num" />
         </F>
         <F label={reissue ? "Vendor charges you (Rs)" : "Vendor refunds you (Rs)"} htmlFor="vendor_amount">
-          <Input id="vendor_amount" name="vendor_amount" inputMode="numeric" className="num" />
+          <Input id="vendor_amount" name="vendor_amount" inputMode="numeric" defaultValue={edit?.vendor_amount ? num(edit.vendor_amount) : ""} className="num" />
         </F>
       </div>
       <F label="Date" htmlFor="adj_date">
-        <Input id="adj_date" name="adj_date" type="date" defaultValue={today()} />
+        <Input id="adj_date" name="adj_date" type="date" defaultValue={edit?.date ?? today()} />
       </F>
       <F label="Note (optional)" htmlFor="note">
-        <Input id="note" name="note" placeholder={reissue ? "New date 14 DEC" : "Cancelled by passenger"} />
+        <Input id="note" name="note" defaultValue={edit?.note ?? ""} placeholder={reissue ? "New date 14 DEC" : "Cancelled by passenger"} />
       </F>
       <p className="text-xs text-muted-foreground">
         This updates the balances only. Record the actual cash with {reissue ? "“Receive payment”" : "“Pay refund” and “Vendor returned money”"}.
@@ -200,13 +222,13 @@ export function CustomerDialog({ trigger, customer }: { trigger: ReactNode; cust
   );
 }
 
-export function ExpenseDialog({ trigger, direction }: { trigger: ReactNode; direction: "in" | "out" }) {
+export function ExpenseDialog({ trigger, direction, edit }: { trigger: ReactNode; direction: "in" | "out"; edit?: EditEntry & { category: string } }) {
   const out = direction === "out";
   const categories = out ? OUT_CATEGORIES : IN_CATEGORIES;
   return (
     <FormDialog
       trigger={trigger}
-      title={out ? "Add expense" : "Add money in"}
+      title={`${edit ? "Edit" : "Add"} ${out ? "expense" : "money in"}`}
       description={
         out
           ? "Office spending like rent, salaries and bills. Vendor payments are recorded on the vendor's page."
@@ -215,26 +237,29 @@ export function ExpenseDialog({ trigger, direction }: { trigger: ReactNode; dire
       action={addExpense}
       success={out ? "Expense saved" : "Money in saved"}
     >
+      {edit && <input type="hidden" name="id" value={edit.id} />}
       <input type="hidden" name="direction" value={direction} />
       <F label={out ? "Spent on" : "Where it came from"}>
-        <Select name="category" defaultValue={out ? undefined : categories[0]}>
+        <Select name="category" defaultValue={edit?.category ?? (out ? undefined : categories[0])}>
           <SelectTrigger className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
-          <SelectContent>{categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+          <SelectContent>
+            {(edit && !categories.includes(edit.category) ? [edit.category, ...categories] : categories).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
         </Select>
       </F>
       <div className="grid grid-cols-2 gap-3">
         <F label="Amount (Rs)" htmlFor="eamount">
-          <Input id="eamount" name="amount" inputMode="numeric" className="num" />
+          <Input id="eamount" name="amount" inputMode="numeric" defaultValue={edit ? num(edit.amount) : ""} className="num" />
         </F>
         <F label="Date" htmlFor="entry_date">
-          <Input id="entry_date" name="entry_date" type="date" defaultValue={today()} />
+          <Input id="entry_date" name="entry_date" type="date" defaultValue={edit?.date ?? today()} />
         </F>
       </div>
       <F label={out ? "Paid from" : "Received in"}>
-        <MethodSelect />
+        <MethodSelect defaultValue={edit?.method} />
       </F>
       <F label="Note (optional)" htmlFor="enote">
-        <Input id="enote" name="note" placeholder={out ? "e.g. December rent" : "e.g. Cash in drawer on 1 Dec"} />
+        <Input id="enote" name="note" defaultValue={edit?.note ?? ""} placeholder={out ? "e.g. December rent" : "e.g. Cash in drawer on 1 Dec"} />
       </F>
     </FormDialog>
   );
@@ -257,12 +282,12 @@ export function LoanPersonDialog({ trigger, person }: { trigger: ReactNode; pers
   );
 }
 
-export function LoanEntryDialog({ trigger, personId, personName, direction }: { trigger: ReactNode; personId: number; personName: string; direction: "in" | "out" }) {
+export function LoanEntryDialog({ trigger, personId, personName, direction, edit }: { trigger: ReactNode; personId: number; personName: string; direction: "in" | "out"; edit?: EditEntry }) {
   const gave = direction === "out";
   return (
     <FormDialog
       trigger={trigger}
-      title={gave ? "I gave money" : "I received money"}
+      title={edit ? `Edit: ${gave ? "I gave money" : "I received money"}` : gave ? "I gave money" : "I received money"}
       description={
         gave
           ? `Money you gave ${personName}: a loan to them, or paying back what you borrowed.`
@@ -271,21 +296,22 @@ export function LoanEntryDialog({ trigger, personId, personName, direction }: { 
       action={addLoanEntry}
       success="Saved"
     >
+      {edit && <input type="hidden" name="id" value={edit.id} />}
       <input type="hidden" name="person_id" value={personId} />
       <input type="hidden" name="direction" value={direction} />
       <div className="grid grid-cols-2 gap-3">
         <F label="Amount (Rs)" htmlFor="lamount">
-          <Input id="lamount" name="amount" inputMode="numeric" autoFocus className="num" />
+          <Input id="lamount" name="amount" inputMode="numeric" autoFocus defaultValue={edit ? num(edit.amount) : ""} className="num" />
         </F>
         <F label="Date" htmlFor="lentry_date">
-          <Input id="lentry_date" name="entry_date" type="date" defaultValue={today()} />
+          <Input id="lentry_date" name="entry_date" type="date" defaultValue={edit?.date ?? today()} />
         </F>
       </div>
       <F label={gave ? "Paid from" : "Received in"}>
-        <MethodSelect />
+        <MethodSelect defaultValue={edit?.method} />
       </F>
       <F label="Note (optional)" htmlFor="lnote">
-        <Input id="lnote" name="note" placeholder={gave ? "e.g. Loan for 3 months" : "e.g. For new office"} />
+        <Input id="lnote" name="note" defaultValue={edit?.note ?? ""} placeholder={gave ? "e.g. Loan for 3 months" : "e.g. For new office"} />
       </F>
     </FormDialog>
   );

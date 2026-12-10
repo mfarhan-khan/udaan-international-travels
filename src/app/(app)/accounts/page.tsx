@@ -1,17 +1,17 @@
 import Link from "next/link";
 import Form from "next/form";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Minus, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, PageHeader, Stat } from "@/components/bits";
 import { ExpenseDialog, ProfitStartDialog } from "@/components/dialogs";
-import { ConfirmButton } from "@/components/confirm-button";
-import { deleteExpense } from "@/app/actions";
+import { ExpenseActions, LoanEntryActions, PaymentActions } from "@/components/entry-actions";
+import { SearchForm } from "@/components/search-form";
 import { accounts, type BookEntry } from "@/lib/queries";
 import { requireOwner } from "@/lib/auth";
-import { fdate, num, rs, today } from "@/lib/format";
+import { fdate, matches, num, rs, today } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** Live data from the database on every visit. */
@@ -39,15 +39,13 @@ function Title({ e }: { e: BookEntry }) {
   return e.href ? <Link href={e.href} className="font-medium hover:underline">{e.title}</Link> : <span className="font-medium">{e.title}</span>;
 }
 
-function DeleteExpense({ id }: { id: number }) {
-  return (
-    <form action={deleteExpense}>
-      <input type="hidden" name="id" value={id} />
-      <ConfirmButton message="Delete this entry? Totals will update." variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Delete entry">
-        <Trash2 />
-      </ConfirmButton>
-    </form>
-  );
+/** Edit + delete for any row of the account book. */
+function RowActions({ e }: { e: BookEntry }) {
+  const base = { amount: e.amount, date: e.date, method: e.method, note: e.note, direction: e.direction };
+  if (e.expenseId) return <ExpenseActions e={{ ...base, id: e.expenseId, category: e.category ?? "" }} />;
+  if (e.loanEntryId && e.personId) return <LoanEntryActions l={{ ...base, id: e.loanEntryId, personId: e.personId, personName: e.category ?? "" }} />;
+  if (e.paymentId && (e.source === "customer" || e.source === "vendor")) return <PaymentActions p={{ ...base, id: e.paymentId, pay_date: e.date, party: e.source }} />;
+  return null;
 }
 
 function Dot({ dir }: { dir: "in" | "out" }) {
@@ -65,7 +63,8 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
   const from = s("from") || today().slice(0, 8) + "01";
   const to = s("to") || today();
   const a = await accounts({ from, to });
-  const rows = [...a.book].reverse(); // newest first
+  const q = s("q").trim();
+  const rows = [...a.book].reverse().filter((e) => matches(q, e.title, e.note, e.method, e.pnr, e.category, e.amount)); // newest first
   const profitTone = a.netProfit > 0 ? "good" : a.netProfit < 0 ? "bad" : "default";
   const total = a.sinceStart;
 
@@ -151,6 +150,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs font-medium text-muted-foreground">Profit or loss · {fdate(from)} to {fdate(to)}</div>
               <Form action="/accounts" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+                {q && <input type="hidden" name="q" value={q} />}
                 <Input type="date" name="from" defaultValue={from} className="h-9 min-w-0 bg-card sm:h-8 sm:w-auto" aria-label="From" />
                 <span className="hidden text-sm text-muted-foreground sm:inline">to</span>
                 <Input type="date" name="to" defaultValue={to} className="h-9 min-w-0 bg-card sm:h-8 sm:w-auto" aria-label="To" />
@@ -187,8 +187,8 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
         <Stat label="Cash at end" value={rs(a.closing)} hint={fdate(to)} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        <Card className="gap-2 lg:col-span-1">
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <Card className="gap-2 xl:col-span-1">
           <CardHeader><CardTitle className="text-sm">Expenses by type</CardTitle></CardHeader>
           <CardContent>
             {a.expensesByCategory.length === 0 ? (
@@ -219,10 +219,13 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           </CardContent>
         </Card>
 
-        <div className="min-w-0 lg:col-span-2">
-          <h2 className="mb-3 font-semibold">Account book</h2>
+        <div className="min-w-0 xl:col-span-2">
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="font-semibold">Account book</h2>
+            <SearchForm action="/accounts" defaultValue={q} placeholder="Search name, type, note or amount" hidden={{ from: s("from"), to: s("to") }} />
+          </div>
           {rows.length === 0 ? (
-            <Empty title="No money in or out in this period" />
+            <Empty title={q ? `Nothing matches “${q}” in this period` : "No money in or out in this period"} />
           ) : (
             <div className="overflow-hidden rounded-xl border bg-card">
               <div className="hidden md:block">
@@ -234,7 +237,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                       <TableHead className="text-right">In (+)</TableHead>
                       <TableHead className="text-right">Out (−)</TableHead>
                       <TableHead className="text-right">Balance</TableHead>
-                      <TableHead className="w-10 pr-3" />
+                      <TableHead className="w-20 pr-3" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -250,7 +253,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                         <TableCell className="num text-right text-emerald-600">{e.direction === "in" ? num(e.amount) : ""}</TableCell>
                         <TableCell className="num text-right text-amber-700">{e.direction === "out" ? num(e.amount) : ""}</TableCell>
                         <TableCell className={cn("num text-right font-medium", e.balance < 0 && "text-rose-600")}>{num(e.balance)}</TableCell>
-                        <TableCell className="pr-3">{e.expenseId && <DeleteExpense id={e.expenseId} />}</TableCell>
+                        <TableCell className="pr-3"><RowActions e={e} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -271,7 +274,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                       </div>
                       <div className={cn("num text-xs text-muted-foreground", e.balance < 0 && "text-rose-600")}>Bal {num(e.balance)}</div>
                     </div>
-                    {e.expenseId && <div className="-mr-2"><DeleteExpense id={e.expenseId} /></div>}
+                    <div className="-mr-2"><RowActions e={e} /></div>
                   </li>
                 ))}
               </ul>

@@ -3,21 +3,25 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, LoanBalance, PageHeader, Stat } from "@/components/bits";
-import { LoanPersonDialog } from "@/components/dialogs";
+import { EditIcon, LoanPersonDialog } from "@/components/dialogs";
+import { SearchForm } from "@/components/search-form";
 import { CheckedDeleteButton } from "@/components/checked-delete-button";
 import { deleteLoanPerson } from "@/app/actions";
 import { listLoanPeople } from "@/lib/queries";
-import { fdate, rs } from "@/lib/format";
+import { fdate, matches, rs } from "@/lib/format";
 
 /** Live data from the database on every visit. */
 export const instant = false;
 
 export const metadata = { title: "Loans" };
 
-export default async function LoansPage() {
-  const rows = await listLoanPeople();
-  const owedToYou = rows.filter((p) => p.balance > 0).reduce((s, p) => s + p.balance, 0);
-  const youOwe = rows.filter((p) => p.balance < 0).reduce((s, p) => s - p.balance, 0);
+export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
+  const sp = await searchParams;
+  const q = typeof sp.q === "string" ? sp.q.trim() : "";
+  const all = await listLoanPeople();
+  const rows = q ? all.filter((p) => matches(q, p.name, p.phone, p.notes)) : all;
+  const owedToYou = all.filter((p) => p.balance > 0).reduce((s, p) => s + p.balance, 0);
+  const youOwe = all.filter((p) => p.balance < 0).reduce((s, p) => s - p.balance, 0);
   return (
     <>
       <PageHeader
@@ -29,8 +33,9 @@ export default async function LoansPage() {
         <Stat label="People owe you" value={rs(owedToYou)} tone={owedToYou ? "warn" : "default"} />
         <Stat label="You owe people" value={rs(youOwe)} tone={youOwe ? "bad" : "default"} />
       </div>
+      <div className="mb-4"><SearchForm action="/loans" placeholder="Search name or phone" defaultValue={q} /></div>
       {rows.length === 0 ? (
-        <Empty title="No loans yet">Add a person, then record money you gave or received.</Empty>
+        q ? <Empty title={`No one matches “${q}”`} /> : <Empty title="No loans yet">Add a person, then record money you gave or received.</Empty>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <Table>
@@ -40,7 +45,7 @@ export default async function LoansPage() {
                 <TableHead className="hidden sm:table-cell">Phone</TableHead>
                 <TableHead className="hidden sm:table-cell">Last entry</TableHead>
                 <TableHead className="text-right">Balance</TableHead>
-                <TableHead className="w-12 pr-3"><span className="sr-only">Delete</span></TableHead>
+                <TableHead className="w-20 pr-3"><span className="sr-only">Edit or delete</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -53,7 +58,12 @@ export default async function LoansPage() {
                   <TableCell className="hidden sm:table-cell">{p.phone ?? "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">{p.last_date ? fdate(p.last_date) : "—"}</TableCell>
                   <TableCell className="text-right"><LoanBalance value={p.balance} /></TableCell>
-                  <TableCell className="pr-3"><CheckedDeleteButton action={deleteLoanPerson} id={p.id} name={p.name} what="person" /></TableCell>
+                  <TableCell className="pr-3">
+                    <div className="flex justify-end">
+                      <LoanPersonDialog person={p} trigger={<EditIcon label={`Edit ${p.name}`} />} />
+                      <CheckedDeleteButton action={deleteLoanPerson} id={p.id} name={p.name} what="person" />
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

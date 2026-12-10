@@ -44,3 +44,15 @@ export function bookingRef(id: number) {
 }
 
 export const PAYMENT_METHODS = ["Cash", "Bank Transfer", "JazzCash", "Easypaisa", "Cheque", "Other"] as const;
+
+/** Case-insensitive "contains" search across a few text fields. Amounts match with or without commas. */
+export function matches(q: string, ...fields: (string | number | null | undefined)[]) {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const digits = needle.replace(/[,\s]/g, "");
+  return fields.some((f) => {
+    if (f == null) return false;
+    const hay = String(f).toLowerCase();
+    return hay.includes(needle) || (/^\d+$/.test(digits) && hay.replace(/,/g, "").includes(digits));
+  });
+}

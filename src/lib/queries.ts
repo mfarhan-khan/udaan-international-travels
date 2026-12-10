@@ -165,6 +165,8 @@ export type LedgerEntry = {
   detail: string;
   bookingId: number | null;
   paymentId?: number;
+  payment?: Payment;
+  adjustment?: Adjustment;
   plus: number;  // increases balance (customer owes more / we owe vendor more)
   minus: number; // decreases balance
   balance: number;
@@ -200,7 +202,7 @@ export async function customerLedger(customerId: number) {
   for (const a of adjs) {
     if (!a.customer_amount) continue;
     rows.push({
-      date: a.adj_date, seq: 100000 + a.id, kind: a.kind,
+      date: a.adj_date, seq: 100000 + a.id, kind: a.kind, adjustment: a,
       title: a.kind === "reissue" ? "Reissue charge" : "Refund credit",
       detail: [a.pnr ? `PNR ${a.pnr}` : null, a.note].filter(Boolean).join(" · "),
       bookingId: a.booking_id,
@@ -210,7 +212,7 @@ export async function customerLedger(customerId: number) {
   }
   for (const p of pays) {
     rows.push({
-      date: p.pay_date, seq: 200000 + p.id, kind: "payment", paymentId: p.id,
+      date: p.pay_date, seq: 200000 + p.id, kind: "payment", paymentId: p.id, payment: p,
       title: p.direction === "in" ? `Received · ${p.method}` : `Refund paid · ${p.method}`,
       detail: [p.pnr ? `PNR ${p.pnr}` : null, p.note].filter(Boolean).join(" · "),
       bookingId: p.booking_id,
@@ -239,7 +241,7 @@ export async function vendorLedger(vendorId: number) {
   for (const a of adjs) {
     if (!a.vendor_amount) continue;
     rows.push({
-      date: a.adj_date, seq: 100000 + a.id, kind: a.kind,
+      date: a.adj_date, seq: 100000 + a.id, kind: a.kind, adjustment: a,
       title: a.kind === "reissue" ? "Reissue cost" : "Refund from vendor",
       detail: [a.pnr ? `PNR ${a.pnr}` : null, a.note].filter(Boolean).join(" · "),
       bookingId: a.booking_id,
@@ -249,7 +251,7 @@ export async function vendorLedger(vendorId: number) {
   }
   for (const p of pays) {
     rows.push({
-      date: p.pay_date, seq: 200000 + p.id, kind: "payment", paymentId: p.id,
+      date: p.pay_date, seq: 200000 + p.id, kind: "payment", paymentId: p.id, payment: p,
       title: p.direction === "out" ? `Paid · ${p.method}` : `Money returned · ${p.method}`,
       detail: [p.pnr ? `PNR ${p.pnr}` : null, p.note].filter(Boolean).join(" · "),
       bookingId: p.booking_id,
@@ -261,7 +263,7 @@ export async function vendorLedger(vendorId: number) {
   return { vendor, bookings, entries, balance: entries.at(-1)?.balance ?? 0 };
 }
 
-export async function listPayments(opts: { party?: string; from?: string; to?: string; method?: string } = {}) {
+export async function listPayments(opts: { party?: string; from?: string; to?: string; method?: string; q?: string } = {}) {
   await requireOwner();
   const where: string[] = [];
   const params: string[] = [];
@@ -269,6 +271,11 @@ export async function listPayments(opts: { party?: string; from?: string; to?: s
   if (opts.from) { where.push("p.pay_date >= ?"); params.push(opts.from); }
   if (opts.to) { where.push("p.pay_date <= ?"); params.push(opts.to); }
   if (opts.method) { where.push("p.method = ?"); params.push(opts.method); }
+  if (opts.q?.trim()) {
+    const like = `%${opts.q.trim()}%`;
+    where.push("(c.name ILIKE ? OR c.phone ILIKE ? OR v.name ILIKE ? OR b.pnr ILIKE ? OR p.note ILIKE ? OR p.method ILIKE ? OR p.amount::text LIKE ?)");
+    params.push(like, like, like, like, like, like, `%${opts.q.replace(/[,\s]/g, "")}%`);
+  }
   return (await sql(`
     SELECT p.*, c.name AS customer_name, v.name AS vendor_name, b.pnr, p.created_at AS ts
     FROM payments p
@@ -335,6 +342,11 @@ export type BookEntry = {
   pnr: string | null;
   expenseId: number | null;
   loanEntryId: number | null;
+  /** payment id for customer / vendor rows */
+  paymentId: number | null;
+  /** expense category, or the person's name for loans */
+  category: string | null;
+  personId: number | null;
   balance: number;
 };
 
@@ -404,7 +416,8 @@ export async function accounts(opts: { from: string; to: string }) {
     return {
       key: `${m.src}${m.id}`, date: m.d, direction: m.direction, amount: m.amount, method: m.method, note: m.note,
       source: m.source, title, href, bookingId: m.booking_id, pnr: m.pnr,
-      expenseId: m.src === "e" ? m.id : null, loanEntryId: m.src === "l" ? m.id : null, balance: bal,
+      expenseId: m.src === "e" ? m.id : null, loanEntryId: m.src === "l" ? m.id : null, paymentId: m.src === "p" ? m.id : null,
+      category: m.category, personId: m.src === "l" ? m.customer_id : null, balance: bal,
     };
   });
 

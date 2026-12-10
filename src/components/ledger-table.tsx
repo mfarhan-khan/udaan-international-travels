@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { Trash2 } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ConfirmButton } from "@/components/confirm-button";
-import { deletePayment } from "@/app/actions";
+import { AdjustmentActions, PaymentActions } from "@/components/entry-actions";
 import { fdate, num } from "@/lib/format";
 import type { LedgerEntry } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -25,7 +23,7 @@ export function LedgerTable({ entries, plusLabel, minusLabel, balanceLabel }: { 
               <TableHead className="text-right">{plusLabel}</TableHead>
               <TableHead className="text-right">{minusLabel}</TableHead>
               <TableHead className="text-right">Balance</TableHead>
-              <TableHead className="w-10 pr-4" />
+              <TableHead className="w-20 pr-4" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -42,16 +40,7 @@ export function LedgerTable({ entries, plusLabel, minusLabel, balanceLabel }: { 
                   <span className={cn(e.balance < 0 && "text-sky-700")}>{num(Math.abs(e.balance))}</span>
                   <span className="ml-1 text-[10px] font-normal text-muted-foreground uppercase">{e.balance === 0 ? "" : balanceLabel(e.balance)}</span>
                 </TableCell>
-                <TableCell className="pr-4">
-                  {e.paymentId && (
-                    <form action={deletePayment}>
-                      <input type="hidden" name="id" value={e.paymentId} />
-                      <ConfirmButton message="Delete this payment? Balances will update." variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Delete payment">
-                        <Trash2 />
-                      </ConfirmButton>
-                    </form>
-                  )}
-                </TableCell>
+                <TableCell className="pr-4"><RowActions e={e} /></TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -64,13 +53,23 @@ export function LedgerTable({ entries, plusLabel, minusLabel, balanceLabel }: { 
               <div className="text-sm font-medium">{e.bookingId ? <Link href={`/bookings/${e.bookingId}`}>{e.title}</Link> : e.title}</div>
               <div className="truncate text-xs text-muted-foreground">{fdate(e.date)}{e.detail && ` · ${e.detail}`}</div>
             </div>
-            <div className="shrink-0 text-right">
-              <div className={cn("num text-sm font-medium", e.minus ? "text-emerald-600" : "")}>{e.plus ? `+${num(e.plus)}` : `−${num(e.minus)}`}</div>
-              <div className="num text-[11px] text-muted-foreground">Bal {num(Math.abs(e.balance))} {e.balance ? balanceLabel(e.balance) : ""}</div>
+            <div className="flex shrink-0 items-start gap-1">
+              <div className="text-right">
+                <div className={cn("num text-sm font-medium", e.minus ? "text-emerald-600" : "")}>{e.plus ? `+${num(e.plus)}` : `−${num(e.minus)}`}</div>
+                <div className="num text-[11px] text-muted-foreground">Bal {num(Math.abs(e.balance))} {e.balance ? balanceLabel(e.balance) : ""}</div>
+              </div>
+              <RowActions e={e} />
             </div>
           </li>
         ))}
       </ul>
     </>
   );
+}
+
+/** Payments and reissues/refunds can be edited or deleted here; tickets are changed on the booking page. */
+function RowActions({ e }: { e: LedgerEntry }) {
+  if (e.payment) return <PaymentActions p={e.payment} />;
+  if (e.adjustment) return <AdjustmentActions a={e.adjustment} />;
+  return null;
 }
