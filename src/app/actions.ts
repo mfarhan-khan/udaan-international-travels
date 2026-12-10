@@ -244,3 +244,20 @@ export async function deleteExpense(f: FormData) {
   if (id) await sql("DELETE FROM expenses WHERE id = ?").run(id);
   refresh();
 }
+
+/** Deletes a vendor only if no ticket or payment uses it, so no account history is lost. */
+export async function deleteVendor(_prev: ActionState, f: FormData): Promise<ActionState> {
+  await requireOwner();
+  const id = idOf(f, "id");
+  if (!id) return { error: "Vendor not found." };
+  const used = (await sql(`SELECT
+      (SELECT COUNT(*) FROM bookings WHERE vendor_id = ?) AS tickets,
+      (SELECT COUNT(*) FROM payments WHERE vendor_id = ?) AS payments`).get(id, id)) as { tickets: number; payments: number };
+  if (used.tickets > 0 || used.payments > 0) {
+    const what = [used.tickets && `${used.tickets} ticket${used.tickets === 1 ? "" : "s"}`, used.payments && `${used.payments} payment${used.payments === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+    return { error: `Can't delete: this vendor has ${what}. Delete or move those first.` };
+  }
+  await sql("DELETE FROM vendors WHERE id = ?").run(id);
+  refresh();
+  return { ok: true };
+}

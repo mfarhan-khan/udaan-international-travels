@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, PageHeader, Stat, VendorBalance } from "@/components/bits";
 import { VendorDialog } from "@/components/dialogs";
+import { DeleteVendorButton } from "@/components/delete-vendor-button";
 import { listVendors } from "@/lib/queries";
 import { rs } from "@/lib/format";
 
@@ -37,7 +38,8 @@ export default async function VendorsPage() {
                 <TableHead className="pl-4">Vendor</TableHead>
                 <TableHead className="hidden sm:table-cell">Phone</TableHead>
                 <TableHead className="hidden sm:table-cell">Tickets</TableHead>
-                <TableHead className="pr-4 text-right">Balance</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead className="w-12 pr-3"><span className="sr-only">Delete</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -46,7 +48,8 @@ export default async function VendorsPage() {
                   <TableCell className="pl-4"><Link href={`/vendors/${v.id}`} className="font-medium after:absolute after:inset-0 hover:underline">{v.name}</Link><div className="text-xs text-muted-foreground sm:hidden">{v.tickets} tickets</div></TableCell>
                   <TableCell className="hidden sm:table-cell">{v.phone ?? "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">{v.tickets}</TableCell>
-                  <TableCell className="pr-4 text-right"><VendorBalance value={v.balance} /></TableCell>
+                  <TableCell className="text-right"><VendorBalance value={v.balance} /></TableCell>
+                  <TableCell className="pr-3"><DeleteVendorButton id={v.id} name={v.name} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
