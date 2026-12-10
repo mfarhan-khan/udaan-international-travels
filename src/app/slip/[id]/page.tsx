@@ -54,8 +54,11 @@ export default async function SlipPage({ params }: PageProps<"/slip/[id]">) {
             <div>
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{AGENCY.name}</h1>
             <p className="text-neutral-500">{AGENCY.tagline}</p>
-            {AGENCY.address && <p className="text-neutral-500">{AGENCY.address}</p>}
-            {AGENCY.phone && <p className="text-neutral-500">{AGENCY.phone}</p>}
+            <p className="text-neutral-500">{AGENCY.address}</p>
+            <p className="text-neutral-500">
+              WhatsApp {AGENCY.whatsapp} · {AGENCY.mobile} · Office {AGENCY.phone}
+            </p>
+            <p className="text-neutral-500">{AGENCY.email} · Lic.# {AGENCY.license}</p>
             </div>
           </div>
           <div className="text-right">
@@ -123,7 +126,7 @@ export default async function SlipPage({ params }: PageProps<"/slip/[id]">) {
 
         <section className="mt-6 flex flex-wrap-reverse items-end justify-between gap-6">
           <div className="pt-10">
-            <div className="w-48 border-t border-neutral-400 pt-1 text-xs text-neutral-500">Authorised signature</div>
+            <div className="w-48 border-t border-neutral-400 pt-1 text-xs text-neutral-500">Authorised signature<div className="font-medium text-neutral-700">{AGENCY.director}, Director</div></div>
           </div>
           <div className="rounded-lg border-2 border-neutral-900 px-5 py-3 text-right">
             <div className="text-xs tracking-wide text-neutral-500 uppercase">Total amount</div>
