@@ -223,14 +223,20 @@ export function BookingForm({
         </div>
         {isNew && (
           <div className="grid gap-4 rounded-lg border border-dashed p-3 sm:grid-cols-2 lg:grid-cols-4">
-            <F label="Advance received now (Rs)" htmlFor="advance">
+            <F label="Customer paid now (Rs)" htmlFor="advance">
               <Input id="advance" name="advance" inputMode="numeric" placeholder="50,000" className="num" />
             </F>
-            <F label="Paid by" htmlFor="advance_method">
+            <F label="Customer paid by" htmlFor="advance_method">
               <MethodSelect name="advance_method" id="advance_method" />
             </F>
-            <p className="self-end text-xs text-muted-foreground sm:col-span-2">
-              Later payments are added from the booking page. Vendor payments go in Vendors.
+            <F label="Vendor paid now (Rs)" htmlFor="vendor_paid">
+              <Input id="vendor_paid" name="vendor_paid" inputMode="numeric" placeholder="84,000" className="num" />
+            </F>
+            <F label="Vendor paid from" htmlFor="vendor_paid_method">
+              <MethodSelect name="vendor_paid_method" id="vendor_paid_method" />
+            </F>
+            <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
+              Leave blank if nothing was paid yet. Later payments are added from the booking page.
             </p>
           </div>
         )}

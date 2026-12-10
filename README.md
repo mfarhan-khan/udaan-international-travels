@@ -108,7 +108,8 @@ It is stored in the `settings` table as `profit_start`.
 
 - Every money entry has a ✎ (edit) and 🗑 (delete) icon: payments, reissues and refunds, office expenses and money in, and loan entries. You'll find them on the Payments tab, the Accounts book, customer and vendor statements, a booking's history and a loan statement.
 - Customers, vendors and loan people can be edited and deleted from their lists. Delete is refused while they still have bookings, payments or entries, so no history is lost by accident.
-- Deleting a booking also deletes its payments, after a warning that says how many.
+- Bookings can be deleted from the Bookings list (🗑 on each row) or the Delete button on the booking page. This also deletes its payments, after a warning.
+- A new booking can record money paid to the vendor straight away ("Vendor paid now"), as well as money received from the customer.
 - Bookings, Customers, Vendors, Payments, Accounts and Loans each have a search box (name, phone, PNR, note, method or amount).
 
 ## Printable slip

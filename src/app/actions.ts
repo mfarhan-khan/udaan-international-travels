@@ -69,6 +69,7 @@ export async function saveBooking(_prev: ActionState, f: FormData): Promise<Acti
   const sale = money(f, "sale_price");
   const cost = money(f, "cost");
   const advance = money(f, "advance");
+  const vendorPaid = money(f, "vendor_paid");
   const type = str(f, "type") === "umrah" ? "umrah" : "ticket";
   const bookingDate = str(f, "booking_date") || today();
 
@@ -83,9 +84,9 @@ export async function saveBooking(_prev: ActionState, f: FormData): Promise<Acti
 
   if (!customerName) return { error: "Enter the customer's name." };
   if (!vendorName) return { error: "Enter the issuing party (vendor)." };
-  if (Number.isNaN(sale) || Number.isNaN(cost) || Number.isNaN(advance)) return { error: "Amounts must be numbers." };
+  if (Number.isNaN(sale) || Number.isNaN(cost) || Number.isNaN(advance) || Number.isNaN(vendorPaid)) return { error: "Amounts must be numbers." };
   if (sale <= 0) return { error: "Enter the selling price." };
-  if (cost < 0 || advance < 0) return { error: "Amounts can't be negative." };
+  if (cost < 0 || advance < 0 || vendorPaid < 0) return { error: "Amounts can't be negative." };
   if (passengers.length === 0) passengers = [{ name: customerName.toUpperCase() }];
 
   let bookingId = id;
@@ -106,6 +107,10 @@ export async function saveBooking(_prev: ActionState, f: FormData): Promise<Acti
         if (advance > 0) {
           await sql(`INSERT INTO payments (pay_date, party, customer_id, booking_id, direction, amount, method, note) VALUES (?, 'customer', ?, ?, 'in', ?, ?, 'Advance')`)
             .run(bookingDate, customerId, bookingId, advance, str(f, "advance_method") || "Cash");
+        }
+        if (vendorPaid > 0) {
+          await sql(`INSERT INTO payments (pay_date, party, vendor_id, booking_id, direction, amount, method, note) VALUES (?, 'vendor', ?, ?, 'out', ?, ?, 'Paid at booking')`)
+            .run(bookingDate, vendorId, bookingId, vendorPaid, str(f, "vendor_paid_method") || "Cash");
         }
       }
       await insertRows("passengers", ["booking_id", "position", "name", "passport_no", "dob", "passport_expiry", "ticket_no"],
@@ -129,6 +134,11 @@ export async function deleteBooking(f: FormData) {
     await sql("DELETE FROM payments WHERE booking_id = ?").run(id);
     await sql("DELETE FROM bookings WHERE id = ?").run(id);
   });
+  // from a list: stay on the same page
+  if (str(f, "stay")) {
+    refresh();
+    return;
+  }
   redirect("/bookings");
 }
 

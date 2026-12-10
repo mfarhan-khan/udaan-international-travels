@@ -44,6 +44,9 @@ export default async function BookingPage({ params }: PageProps<"/bookings/[id]"
   const reissueVendor = adjustments.filter((a) => a.kind === "reissue").reduce((s, a) => s + a.vendor_amount, 0);
   const refundVendor = adjustments.filter((a) => a.kind === "refund").reduce((s, a) => s + a.vendor_amount, 0);
   const title = passengers.map((p) => p.name).join(", ") || b.customer_name;
+  const deleteMessage = payments.length
+    ? `Delete this booking and its ${payments.length} payment${payments.length === 1 ? "" : "s"}? Balances and money in hand will update. This can't be undone.`
+    : "Delete this booking permanently? This can't be undone.";
 
   const timeline: TimelineItem[] = [
     { date: b.booking_date, order: 0, icon: Ticket, title: "Booked", detail: `Sold for ${rs(b.sale_price)} · bought from ${b.vendor_name} for ${rs(b.cost)}`, tone: "neutral" } as TimelineItem,
@@ -90,6 +93,12 @@ export default async function BookingPage({ params }: PageProps<"/bookings/[id]"
         actions={
           <>
             <Button variant="outline" asChild><Link href={`/bookings/${b.id}/edit`}><Pencil /> Edit</Link></Button>
+            <form action={deleteBooking}>
+              <input type="hidden" name="id" value={b.id} />
+              <ConfirmButton message={deleteMessage} variant="outline" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                <Trash2 /> Delete
+              </ConfirmButton>
+            </form>
             <Button asChild><Link href={`/slip/${b.id}`} target="_blank"><Printer /> Print slip</Link></Button>
           </>
         }
@@ -292,7 +301,7 @@ export default async function BookingPage({ params }: PageProps<"/bookings/[id]"
 
       <form action={deleteBooking} className="mt-6 flex justify-end">
         <input type="hidden" name="id" value={b.id} />
-        <ConfirmButton message={payments.length ? `Delete this booking and its ${payments.length} payment${payments.length === 1 ? "" : "s"}? Balances and money in hand will update. This can't be undone.` : "Delete this booking permanently? This can't be undone."} variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
+        <ConfirmButton message={deleteMessage} variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
           <Trash2 /> Delete booking
         </ConfirmButton>
       </form>

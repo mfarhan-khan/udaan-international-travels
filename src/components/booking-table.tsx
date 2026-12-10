@@ -5,6 +5,18 @@ import { TypeBadge } from "@/components/bits";
 import { fdate, fshort } from "@/lib/format";
 import { airlinesOf, parseFlights, type FlightLeg } from "@/lib/airlines";
 import type { BookingRow } from "@/lib/queries";
+import { DeleteIcon } from "@/components/confirm-button";
+import { deleteBooking } from "@/app/actions";
+
+function DeleteBooking({ b }: { b: BookingRow }) {
+  const paid = b.received > 0 || b.paid_vendor > 0;
+  return (
+    <DeleteIcon
+      action={deleteBooking} id={b.id} extra={{ stay: "1" }} label={`Delete booking ${paxLabel(b)}`}
+      message={`Delete booking of ${paxLabel(b)}${b.pnr ? ` (PNR ${b.pnr})` : ""}?${paid ? " Its payments will be deleted too, and balances and money in hand will update." : ""} This can't be undone.`}
+    />
+  );
+}
 
 /** Airline name with code, then each flight number and class. */
 function AirlineFlights({ legs }: { legs: FlightLeg[] }) {
@@ -50,7 +62,8 @@ export function BookingTable({ rows }: { rows: BookingRow[] }) {
               <TableHead>PNR</TableHead>
               <TableHead>Airline · Flight · Class</TableHead>
               <TableHead>Route</TableHead>
-              <TableHead className="pr-4">Travel</TableHead>
+              <TableHead>Travel</TableHead>
+              <TableHead className="w-10 pr-3"><span className="sr-only">Delete</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -72,7 +85,8 @@ export function BookingTable({ rows }: { rows: BookingRow[] }) {
                   <TableCell className="font-mono text-xs">{b.pnr ?? "—"}</TableCell>
                   <TableCell className="whitespace-normal"><AirlineFlights legs={legs} /></TableCell>
                   <TableCell className="text-sm whitespace-normal">{b.route ?? "—"}</TableCell>
-                  <TableCell className="pr-4 text-sm whitespace-nowrap">{fshort(b.first_flight) || "—"}</TableCell>
+                  <TableCell className="text-sm whitespace-nowrap">{fshort(b.first_flight) || "—"}</TableCell>
+                  <TableCell className="pr-3"><DeleteBooking b={b} /></TableCell>
                 </TableRow>
               );
             })}
@@ -85,15 +99,18 @@ export function BookingTable({ rows }: { rows: BookingRow[] }) {
           const legs = parseFlights(b.flights);
           const airlines = airlinesOf(legs);
           return (
-            <Link key={b.id} href={`/bookings/${b.id}`} className="block rounded-xl border bg-card p-3 active:bg-muted">
+            <div key={b.id} className="relative rounded-xl border bg-card p-3 has-[a:active]:bg-muted">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{paxLabel(b)}</div>
+                  <Link href={`/bookings/${b.id}`} className="block truncate font-medium after:absolute after:inset-0">{paxLabel(b)}</Link>
                   <div className="text-xs text-muted-foreground">
                     {b.route ?? "—"} {b.pnr && <>· <span className="font-mono">{b.pnr}</span></>}
                   </div>
                 </div>
-                <div className="shrink-0 text-right text-sm font-medium">{fshort(b.first_flight) || fdate(b.booking_date)}</div>
+                <div className="flex shrink-0 items-start gap-1">
+                  <div className="pt-0.5 text-right text-sm font-medium">{fshort(b.first_flight) || fdate(b.booking_date)}</div>
+                  <div className="-mt-1 -mr-1"><DeleteBooking b={b} /></div>
+                </div>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                 {airlines.map((a) => (
@@ -105,7 +122,7 @@ export function BookingTable({ rows }: { rows: BookingRow[] }) {
                 <TypeBadge type={b.type} />
                 {b.refunded ? <Badge variant="outline">Refunded</Badge> : null}
               </div>
-            </Link>
+            </div>
           );
         })}
       </div>

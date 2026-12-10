@@ -20,10 +20,11 @@ export function ConfirmButton({ message, children, ...props }: { message: string
 }
 
 /** Trash icon that deletes one record after the user confirms. */
-export function DeleteIcon({ action, id, message, label = "Delete" }: { action: (f: FormData) => Promise<void>; id: number; message: string; label?: string }) {
+export function DeleteIcon({ action, id, message, label = "Delete", extra }: { action: (f: FormData) => Promise<void>; id: number; message: string; label?: string; extra?: Record<string, string> }) {
   return (
     <form action={action} className="relative z-10">
       <input type="hidden" name="id" value={id} />
+      {extra && Object.entries(extra).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <ConfirmButton message={message} variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={label} title={label}>
         <Trash2 />
       </ConfirmButton>
